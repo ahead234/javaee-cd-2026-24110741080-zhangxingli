@@ -5,7 +5,7 @@
 | 项目 | 雾灯剧场 · 剧本杀场次管理与预约系统（`script-booking-system`） |
 | 作者 / 学号 | 张兴利 / 24110741080 |
 | 题目编号 | 以抽题记录为准（答辩开场前核对） |
-| 仓库版本 | 标签 `v1.0`（`https://github.com/ahead234/javaee-cd-2026-24110741080-zhangxingli`） |
+| 仓库版本 | 标签 `v1.1`（含第一次平台评语整改；首次提交基线 `v1.0`，`https://github.com/ahead234/javaee-cd-2026-24110741080-zhangxingli`） |
 | 对应考核大纲 | 表 4 答辩流程（10 分钟：陈述 3 分钟 + 演示 2 分 20 秒 + 质询 4 分钟）、表 5 评分项 |
 
 ## 0. 答辩资格材料自查
@@ -217,8 +217,8 @@ VALUES
 
 | 评委可能要求 | 命令 / 位置 |
 | --- | --- |
-| 看提交过程与分支 | `git log --oneline --graph --decorate`（单一 `main`、线性 34 次提交，按周推进）；首次提交基线标签 `v1.0`；收到平台评语后再开修订分支 |
-| 看标签 | `git tag -n` → `v1.0` |
+| 看提交过程与分支 | `git log --oneline --graph --decorate`（`main` 分支：首次提交 34 次按周推进，第一次评语整改 8 个提交经 PR #2 合入）；标签 `v1.0`（首次提交）、`v1.1`（评语整改） |
+| 看标签 | `git tag -n` → `v1.0`、`v1.1` |
 | 看 AI 初稿与最终代码差异 | 打开 `docs/ai-draft/RoomDao.draft.java`、`BookingReschedule.draft.java` 与 `dao/RoomDao.java`、`service/BookingService.java` 对照 |
 | 看权限配置 | `src/main/resources/struts.xml` 拦截栈与各 `<action>` |
 | 看数据库约束 | `sql/schema.sql` 的 `active_user_session`、CHECK、索引 |
@@ -235,7 +235,7 @@ VALUES
 - [ ] 演练主流程 D1 ～ D8 一遍，确认每一步页面与数据库状态
 - [ ] 演练至少 2 项评委指定操作（建议 O1 越权、O3 非法参数、O5 房间容量）
 - [ ] 计时练习陈述稿 3 分钟、演示 2 分 20 秒
-- [ ] 仓库已打 `v1.0` 标签并推送；README 首屏文档索引可点开
+- [ ] 仓库已打 `v1.0`、`v1.1` 标签并推送；README 首屏文档索引可点开
 - [ ] 浏览器标签页、账号口令、录屏回退已准备
 - [ ] 关闭无关应用与通知，检查网络与麦克风
 
