@@ -1,89 +1,261 @@
-# 开发设计说明
+# 架构设计说明书
 
-## 1. 架构
+| 项 | 内容 |
+| --- | --- |
+| 项目名称 | 雾灯剧场 · 剧本杀场次管理与预约系统（`script-booking-system`） |
+| 作者 / 学号 | 张兴利 / 24110741080 |
+| 文档版本 | V1.1（2026-12-28） |
+| 技术基线 | Java EE 8（`javax.*`）+ Struts 2.5.26 + JSP 2.3 + JSTL 1.2 + JDBC + MySQL 8 + Tomcat 9 + Maven 3.8+ |
+| 关联文档 | [需求规格说明书](requirements.md)、[数据库设计说明书](database-design.md)、[接口清单](routes.md)、[测试报告](test-report.md)、[AI_LOG](../AI_LOG.md) |
 
-请求链路为：浏览器 → `SecurityFilter` → Servlet Controller → Service → DAO → MySQL → JSP。
+### 文档修订记录
 
-- `controller`：读取参数、调用服务、设置请求属性、转发或重定向。
-- `service`：服务端校验、数据归属、状态机、事务和操作日志。
-- `dao`：仅使用 JDBC、`PreparedStatement` 和结果集映射。
-- `model`：供服务与 JSP 使用的 JavaBean。
-- `filter`：UTF-8、认证、角色、CSRF、CSP 与防点击劫持响应头。
-- `WEB-INF/views`：JSTL/EL 页面，浏览器不能直接访问，不含 SQL。
+| 版本 | 日期 | 修订内容 | 依据 |
+| --- | --- | --- | --- |
+| V0.1 | 2026-11-03 ～ 2026-11-24 | 初稿：单门店 B/S 分层（Controller → Service → DAO → MySQL → JSP）、Servlet 阶段包结构、状态机初版 | 实验一～三；提交 `a410087`、`b0746c6` |
+| V0.2 | 2026-11-25 ～ 2026-11-26 | 复评修正：Web 层由 Servlet 迁移为 Struts 2 Action，补拦截器栈与权限矩阵、房间模块、预约改期事务与两侧名额同步设计 | 实验四、实验五；提交 `9be2581`、`e434719`、`f19e052` |
+| V1.0 | 2026-11-30 ～ 2026-12-01 | 与实现对齐：补 `SecurityFilter` / `AccessLogFilter`、`/health` 排除规则、配置外置与登录限流/回跳设计 | `docs/final-audit.md`；提交 `595346b`、`a87ff2c`、`64fba8c`、`642dd32` |
+| V1.1 | 2026-12-28 | 按课程设计考核大纲补全为正式架构设计说明书：增加技术选型与备选方案取舍依据、扩展性分析（新增一类业务的改动面）、非功能设计对应表、文档与代码一致性核对表 | 考核大纲环节五；整改见 [docs/iteration-log.md](iteration-log.md) |
 
-## 2. 模块划分
+> 说明：V0.2 的“Servlet → Struts 2”是原仓库实际发生的架构迁移（提交 `b0746c6` 及后续提交），本文按迁移后的代码为准；V1.1 补齐此前文档缺失的选型依据与一致性核对，不改变实现。
 
-| 模块 | Controller | Service | DAO |
-|---|---|---|---|
-| 认证 | `AuthServlet` | `AuthService` | `UserDao`、`OperationLogDao` |
-| 玩家目录 | `CatalogServlet` | 查询为主 | `ScriptBookDao`、`SessionDao`、`ReviewDao` |
-| 剧本 | `AdminScriptServlet` | `ScriptService` | `ScriptBookDao` |
-| 场次 | `AdminSessionServlet` | `SessionService` | `SessionDao`、`BookingDao` |
-| 预约 | `BookingServlet`、`AdminBookingServlet` | `BookingService` | `BookingDao`、`SessionDao` |
-| 评价 | `ReviewServlet`、`AdminReviewServlet` | `ReviewService` | `ReviewDao`、`BookingDao` |
-| 后台 | `AdminServlet` | `AdminService` | 用户、预约、场次、评价、日志 DAO |
+## 1. 设计目标与约束
 
-## 3. 状态机
+**第一约束是课程基线**：必须使用 Java EE 8（`javax.servlet.*`）、JSP、JDBC、MySQL 8 与 Tomcat 9，不引入 Spring Boot、Jakarta EE 9+ 或 Tomcat 10+。所有选型都在此约束内比较，而不是先选框架再找理由。
 
-### 场次
+| 目标 | 设计应对 | 验证方式 |
+| --- | --- | --- |
+| 业务规则正确、不被前端绕过 | 规则集中在 Service，Action 只做参数绑定与转发；数据库约束兜底 | 代码核验 + 页面直接 POST 测试 |
+| 余位与预约强一致 | 场次行锁 + 单事务更新预约与 `booked_count` | 事务代码核验 + 对账 SQL |
+| 分层清晰、职责单一 | 包按层划分，依赖方向固定为 action → service → dao → model/util | 包结构与 import 检查 |
+| 可复现部署 | WAR + 独立 Tomcat 实例，端口/上下文/口令外置，`/health` 探活 | `DEPLOY.md`、`deploy/verify.sh` |
+| 可维护、可留痕 | 关键写操作同事务写 `sys_operation_log`；AI 输出留档审查 | 日志表、`docs/ai-draft/`、`docs/ai-review.md` |
 
-- 表单允许：`DRAFT`、`OPEN`、`CLOSED`、`IN_PROGRESS`、`COMPLETED`。
-- `CANCELLED` 只能由 `/admin/sessions/cancel` 完成。
-- 取消操作锁定场次，在同一事务中取消关联的 `CONFIRMED`/`CHECKED_IN` 预约、清零有效容量并记录日志。
+## 2. 总体架构
 
-### 预约
+### 2.1 分层与请求链路
 
-- 创建：无记录 → `CONFIRMED`。
-- 玩家取消：`CONFIRMED` → `CANCELLED_BY_PLAYER`，仅限本人且场次未开始。
-- 到店：`CONFIRMED` → `CHECKED_IN`。
-- 未到店：`CONFIRMED` → `NO_SHOW`，仅限场次开始后。
-- 完成：`CHECKED_IN` → `COMPLETED`，仅限场次结束后。
-- 门店取消场次：有效预约 → `CANCELLED_BY_STORE`。
+```
+浏览器（JSP + 原生 CSS/JS + 本地 ECharts）
+   │  HTTP（POST 写操作带 CSRF Token）
+   ▼
+SecurityFilter        编码 UTF-8、安全响应头、静态资源缓存头、/uploads/** 与 /lab3/** 登录保护
+AccessLogFilter       非静态请求的方法、路径、状态码、耗时、会话状态
+   ▼
+StrutsPrepareAndExecuteFilter（struts.xml：publicStack / playerStack / managementStack / staffStack / managerStack / managerUploadStack / adminStack）
+   │  AuthInterceptor：登录校验、角色校验、POST CSRF 恒定时间比较
+   ▼
+Action（action/*Action.java）        读参数、调 Service、设请求属性、转发或重定向
+   ▼
+Service（service/*Service.java）     服务端校验、归属校验、状态机、事务边界、操作日志
+   ▼
+DAO（dao/*Dao.java）                 JDBC + PreparedStatement + 结果集映射（JdbcMapping）
+   ▼
+MySQL 8（9 张表，InnoDB / utf8mb4）
+   ▲
+JSP 视图（/WEB-INF/views，JSTL + EL，不直接访问）     JSON 接口（/admin/api/stats）、HealthServlet（/health，绕过 Struts）
+```
 
-### 评价
+各层职责与禁止事项：
 
-- 已完成预约首次提交 → `PENDING`。
-- 玩家仅能修改本人 `PENDING` 评价。
-- 管理审核 → `PUBLISHED` 或 `HIDDEN`，必须填写原因与审核人。
-- 公开平均分仅统计 `PUBLISHED`。
+| 包 | 职责 | 不允许 |
+| --- | --- | --- |
+| `filter` | `SecurityFilter`（编码、安全头、缓存头、受保护静态资源）、`AccessLogFilter`（访问日志） | 不承载业务规则 |
+| `interceptor` | `AuthInterceptor`：登录、角色（`roles` 参数按路由配置）、CSRF | 不做本人归属判断（由 Service 做） |
+| `action` | 参数绑定与校验入口、调用 Service、设置请求属性、返回结果名 / `redirectUrl` | 不拼 SQL、不写事务、不做最终授权判断 |
+| `service` | 业务规则、归属校验、状态流转、事务与日志、抛 `BusinessException` | 不依赖 `HttpServletRequest`（登录限流除外，仅取 IP 与 session 标识由 Action 传入） |
+| `dao` | SQL 与 ResultSet 映射，全部 `PreparedStatement` | 不写事务控制、不写业务判断 |
+| `model` | `User`、`ScriptBook`、`Room`、`PlaySession`、`Booking`、`Review`、`OperationLog`、`Metric`、`Page` | 不含持久化逻辑 |
+| `util` | `Database`（连接与配置）、`DbErrors`、`Validators`、`LoginThrottle`、`WebUtil`、`CodeGenerator`、`Sets`（JDK 8 集合兼容）、`Page` | — |
+| `web` | `HealthServlet`：进程 + 数据库连通性，JSON 输出；经 `struts.action.excludePattern=/health.*` 放行 | 不经 Struts |
+| `exception` | `BusinessException`（携带用户可读中文原因） | 不暴露 SQL / 堆栈 |
 
-## 4. 并发容量设计
+### 2.2 包结构（源码实测）
+
+`src/main/java/com/example/scriptbooking/` 共 51 个类：`action` 14、`service` 7、`dao` 9、`model` 8、`util` 8、`filter` 2、`interceptor` 1、`web` 1、`exception` 1；`src/main/webapp` 下 JSP/JSPF 35 个；`src/test/java` 下 4 个测试类、20 个 `@Test`。
+
+### 2.3 路由与权限拦截栈
+
+按 `struts.xml` 配置（详见 [接口清单](routes.md)）：
+
+| 栈 | 允许角色 | 用于 |
+| --- | --- | --- |
+| `publicStack` | 不校验角色（登录态与 CSRF 通用检查仍生效） | 登录、注册、协议页、前台目录、详情 |
+| `playerStack` | `PLAYER` | 预约创建/详情/取消/改期、我的预约、我的评价、评价提交 |
+| `managementStack` | `ADMIN / MANAGER / STAFF / VIEWER` | 报表页、报表 JSON、房间只读列表 |
+| `staffStack` | `ADMIN / MANAGER / STAFF` | 预约列表/详情/状态核销 |
+| `managerStack` | `ADMIN / MANAGER` | 剧本、房间、场次、评价审核、日志 |
+| `managerUploadStack` | `ADMIN / MANAGER`，单文件上限 2MB | 剧本保存（含封面上传） |
+| `adminStack` | `ADMIN` | 用户列表与启停 |
+
+授权分两层：拦截器按路由做角色拦截（未登录跳 `/login` 并记录回跳，角色不足渲染 403）；Service 再校验数据归属（预约/评价是否本人）与业务状态。前端隐藏按钮不作为权限依据。
+
+## 3. 模块划分与职责
+
+| 模块 | Action / 入口 | Service | DAO | 需求编号 |
+| --- | --- | --- | --- | --- |
+| 认证与账号 | `AuthAction`（`/login`、`/logout`）、`RegisterAction`（`/register`）、`LegalAction`（`/terms`、`/privacy`） | `AuthService`、`LoginThrottle` | `UserDao`、`OperationLogDao` | FR-01 ～ FR-05 |
+| 前台目录 | `CatalogAction`（`/scripts`、`/scripts/detail`、`/sessions`、`/sessions/detail`） | 无（只读查询直连 DAO，无状态变更） | `ScriptBookDao`、`SessionDao`、`ReviewDao` | FR-06 ～ FR-09 |
+| 剧本 | `AdminScriptAction`（`/admin/scripts`、`form`、`save`、`status`） | `ScriptService` | `ScriptBookDao` | FR-19 ～ FR-21 |
+| 房间 | `AdminRoomAction`（`/admin/rooms`、`form`、`save`、`status`） | `RoomService` | `RoomDao` | FR-22 ～ FR-24 |
+| 场次 | `AdminSessionAction`（`/admin/sessions`、`form`、`save`、`cancel`） | `SessionService` | `SessionDao`、`BookingDao`、`RoomDao` | FR-25 ～ FR-27 |
+| 预约 | `BookingAction`（`/bookings/create`、`detail`、`cancel`、`reschedule`、`/my/bookings`）、`AdminBookingAction`（`/admin/bookings`、`detail`、`status`） | `BookingService` | `BookingDao`、`SessionDao` | FR-10 ～ FR-14、FR-28 ～ FR-29 |
+| 评价 | `ReviewAction`（`/my/reviews`、`/reviews/create`）、`AdminReviewAction`（`/admin/reviews`、`moderate`） | `ReviewService` | `ReviewDao`、`BookingDao` | FR-15 ～ FR-17、FR-30 |
+| 后台报表与日志 | `AdminAction`（`/admin/dashboard`、`users`、`users/status`、`logs`）、`StatsAction`（`/admin/api/stats`） | `AdminService` | 用户、预约、场次、评价、日志 DAO | FR-18、FR-31、FR-32 |
+| 健康检查 | `HealthServlet`（`/health`） | — | `Database` 连通性检查 | FR-33 |
+
+## 4. 技术选型与取舍
+
+选型以“课程基线 + 本项目规模（单门店、教学环境、单人开发）+ 可解释性”为准则。下表给出每个决策点的备选方案与放弃理由。
+
+| # | 决策点 | 备选方案 | 最终选择 | 选择依据 / 放弃理由 |
+| --- | --- | --- | --- | --- |
+| 1 | Web 框架 | Servlet + JSP 手写路由；Struts 2.5；Spring MVC；Spring Boot 3 | **Struts 2.5.26** | 课程要求 Java EE 8 且允许 Struts 2；相比手写 Servlet，Action 映射、拦截器栈（权限复用）和参数绑定省去大量样板，权限可按栈配置而非每个 Servlet 重复判断。Spring MVC 需额外引入 Spring 上下文，学习与排障成本高于课程收益；Spring Boot 3 / Tomcat 10 已切换到 `jakarta.*`，违反基线 |
+| 2 | 视图层 | JSP + JSTL + EL；Thymeleaf；Vue 前后端分离 | **JSP + JSTL 1.2 + EL** | JSP 属于 Java EE 8 原生视图，与 Struts Action 转发模型直接配合；JSTL 的 `<c:out>` 默认转义，XSS 防护成本低。前后端分离会引入前端工程与跨域/令牌复杂度，对 9 张表的管理系统收益有限 |
+| 3 | 持久层 | 原生 JDBC；MyBatis；JPA/Hibernate | **原生 JDBC + `PreparedStatement` + 手写 DAO** | 本项目 SQL 不多但事务与行锁语义关键（`SELECT ... FOR UPDATE`、条件更新、生成列唯一约束），手写 JDBC 能精确控制每条 SQL 与事务边界，不引入 ORM 隐式 SQL；MyBatis 虽可映射 SQL，但需新增依赖与配置文件，课程已明确要求体现 JDBC 分层与防注入 |
+| 4 | 数据库 | MySQL 8；H2；PostgreSQL | **MySQL 8 / InnoDB / utf8mb4** | 课程指定；需要 CHECK 约束、生成列与唯一索引（`active_user_session` 条件唯一预约）、行锁与 `DECIMAL` 金额，MySQL 8 均原生支持 |
+| 5 | 运行容器 | Tomcat 9；Tomcat 10+；Jetty | **Tomcat 9.0.x** | Servlet 4.0 / JSP 2.3 对应 `javax.*` 命名空间，符合基线；Tomcat 10+ 已迁移至 `jakarta.*`，直接排除 |
+| 6 | 口令存储 | 明文；MD5/SHA 摘要；BCrypt | **jBCrypt（cost 10）** | 加盐慢哈希抗彩虹表与离线爆破；cost 10 在登录体验与安全性之间平衡；BCrypt 自带盐，不额外设计盐字段 |
+| 7 | 登录限流 | 不限制；数据库计数；JVM 内存（`LoginThrottle`）；Redis | **JVM 内存计数 + 审计日志** | 单实例教学部署，内存计数无额外依赖，锁定期内不查库、不校验密码，可防止撞库和拖慢 BCrypt；多实例会按实例独立，已列入 [已知限制](known-limitations.md) 并注明生产可用 Redis 或网关限流 |
+| 8 | 会话与 CSRF | Cookie 存状态；`HttpSession`；JWT | **`HttpSession` + Session 内 CSRF Token** | 服务端会话可登录后 `changeSessionId()` 防会话固定、注销 `invalidate()`；JWT 无法主动失效，对本项目过重；CSRF Token 为 256 位随机值，POST 恒定时间比较，覆盖所有写操作 |
+| 9 | 图表 | 服务端渲染图片；CDN ECharts；本地 ECharts | **本地 ECharts + `/admin/api/stats` JSON** | 数据与视图分离，图表脚本放仓库内本地加载，无外网也能演示答辩；CDN 在离线或网络受限时不可用 |
+| 10 | 构建与测试 | Maven；Gradle；手工 IDE 构建 | **Maven + JUnit 5** | 课程常用、依赖与生命周期清晰；`mvn clean package` 可重复构建并跑 20 个单测，WAR 命名固定为 `script-booking-system.war`；JUnit 5（Jupiter）用于校验规则、登录限流与回跳白名单 |
+| 11 | 部署形态 | 直接丢进 Tomcat `webapps`；独立 Tomcat 实例 + 外置配置；Docker Compose | **独立 Tomcat 9 实例（主路线），Docker 留作备选** | 独立实例可把端口、上下文路径、数据库口令通过 `setenv` 与环境变量外置，`.env` 与 `db.properties` 不入库，且不占用全局 `CATALINA_HOME`；Docker 在本机因 WSL 被安全策略禁用无法实跑，只保留配置不写成已验证 |
+| 12 | 架构风格 | 单体分层；微服务；DDD 四层 | **单体分层（action / service / dao / model）** | 业务规模小（9 张表）、单门店部署，微服务带来网络与运维成本，与课程目标不符；按层分包已能满足职责分离与权限/校验集中；后续若拆分模块，现有包边界可作为拆分线 |
+
+## 5. 关键设计
+
+### 5.1 状态机
+
+- **场次**：表单允许 `DRAFT` / `OPEN` / `CLOSED` / `IN_PROGRESS` / `COMPLETED`；`CANCELLED` 只能由 `/admin/sessions/cancel` 进入，取消时锁定场次并在同一事务中取消关联 `CONFIRMED` / `CHECKED_IN` 预约、清零有效容量、写日志。
+- **预约**：创建 → `CONFIRMED`；玩家取消 `CONFIRMED` → `CANCELLED_BY_PLAYER`（仅本人、开演前）；到店 `CONFIRMED` → `CHECKED_IN`；未到店 `CONFIRMED` → `NO_SHOW`（仅开演后）；完成 `CHECKED_IN` → `COMPLETED`（仅场次结束后）；门店取消场次 → `CANCELLED_BY_STORE`。有效占位状态为 `CONFIRMED` / `CHECKED_IN`。
+- **评价**：首次提交 → `PENDING`；仅 `PENDING` 允许作者修改；审核 → `PUBLISHED` 或 `HIDDEN`，必须填写原因与审核人；公开平均分只统计 `PUBLISHED`。
+
+规则细则见 [需求规格说明书第 4、5 节](requirements.md)。
+
+### 5.2 事务与并发容量
 
 `BookingService.create` 的事务顺序：
 
-1. 关闭自动提交。
-2. 使用 `SELECT ... FOR UPDATE` 锁定 `play_session`。
-3. 重新检查 `OPEN`、开始时间、剧本人数上限、剩余容量。
-4. 在同一连接中检查玩家是否已有有效预约。
-5. 插入 `booking`。
-6. 条件更新 `booked_count`，保证其位于 0 与 `capacity` 之间。
-7. 写操作日志并提交；异常统一回滚。
+1. 关闭自动提交；
+2. `SELECT ... FOR UPDATE` 锁定 `play_session` 行；
+3. 在锁内复查场次 `OPEN`、开始时间、剧本人数上限与剩余容量；
+4. 同一连接内检查玩家在该场次是否已有有效预约；
+5. 插入 `booking`；
+6. 条件更新 `booked_count`，由 `0 <= booked_count <= capacity` 的 CHECK 兜底；
+7. 写 `sys_operation_log` 后提交；任何异常整体回滚。
 
-取消和完成等会使预约离开有效集合的操作，也在锁定预约和场次后释放 `booked_count`。`sql/check_booking_capacity.sql` 用于对账。
+取消、改期（原场次 −N、目标场次 +N、改挂 `session_id`、记录 `original_session_id` 与 `reschedule_count`）、场次取消、未到店、完成等所有改变有效占位的操作，都与日志在同一事务中提交或回滚。`sql/check_booking_capacity.sql` 用于核对 `booked_count` 与有效预约人数之和。
 
-## 5. 拼场规则
+**取舍**：没有使用应用层缓存或消息队列，余位以数据库 `booked_count` 为唯一事实来源，行锁串行化同一场次的并发下单；代价是热点场次吞吐受限于单行锁，但对单门店教学规模足够，且避免缓存与数据库不一致问题。
 
-V1.0 允许拼场：单个玩家订单可从 1 人起约，不强制单个订单达到剧本最少人数；场次容量必须在剧本人数范围内，全部有效订单人数之和不得超过容量。是否达到开本最少人数由门店在场次开始前运营确认，V1.0 不提供自动成团/解散任务。
+### 5.3 拼场规则
 
-## 6. 安全
+允许拼场：单个订单 1 人起约，不强制订单达到剧本最少人数；场次容量须在剧本人数范围内，全部有效订单人数之和不得超过容量；是否达到开本最少人数由门店人工确认，不提供自动成团/解散任务（现状与取舍见需求文档第 8 节）。
 
-- 密码：jBCrypt，数据库只保存哈希。
-- SQL：全部参数使用 `PreparedStatement`。
-- XSS：JSP 用户内容使用 `<c:out>`；评价内容不以原始 HTML 输出。
-- CSRF：Session 内 256 位随机 Token，所有 POST 恒定时间比较。
-- 会话：登录后 `changeSessionId()`，退出 `invalidate()`，Cookie 为 HttpOnly。
-- 授权：过滤器按路由检查角色，服务层再检查本人归属和业务状态。
-- 响应：CSP、`X-Content-Type-Options`、`X-Frame-Options`、`Referrer-Policy`。
-- 日志：敏感键名自动脱敏，不记录密码和 Token。
+### 5.4 安全设计
 
-## 7. 时间与错误处理
+| 风险 | 措施 | 落点 |
+| --- | --- | --- |
+| SQL 注入 | 全部 `PreparedStatement` 参数绑定；动态筛选条件用占位符拼接，不拼用户输入 | `dao/*Dao.java` |
+| XSS | JSP 输出统一 `<c:out>`（或 EL 在 JSP 中的转义输出）；评价内容不按原始 HTML 渲染；`SecurityFilter` 下发 CSP | `views/**`、`SecurityFilter` |
+| CSRF | 写操作全部 POST；Session 内 256 位随机 Token；`AuthInterceptor` 恒定时间比较；拦截失败拒绝请求 | `AuthInterceptor` |
+| 会话固定 / 会话泄露 | 登录成功 `changeSessionId()`；注销 `invalidate()`；Cookie 设 HttpOnly；30 分钟会话超时 | `AuthService`、`web.xml` |
+| 水平越权（IDOR） | 预约、评价操作强制传当前用户 ID，Service 校验 `booking.userId == 当前用户`；前端隐藏按钮不作为依据 | `BookingService`、`ReviewService` |
+| 垂直越权 | Struts 拦截栈按路由限定角色；`roles` 不满足渲染 403 | `struts.xml`、`AuthInterceptor` |
+| 暴力破解 / 撞库 | 按「账号 + IP」10 分钟内 5 次失败锁定 5 分钟；锁定期内不查库、不校验密码；锁定时刻写 `LOGIN_LOCKED` 审计 | `LoginThrottle`、`AuthService` |
+| 开放重定向 | 登录回跳参数经站内白名单校验，拒绝 `//host`、绝对 URL、反斜杠与换行 | `WebUtil.safeNext`、`AuthInterceptor` |
+| 文件上传 | 单文件 ≤ 2MB；仅 jpg/png/webp/gif/svg；服务端随机重命名后保存至 `/uploads/covers/`；`/uploads/**` 需登录访问 | `AdminScriptAction`、`SecurityFilter`、`struts.xml` |
+| 敏感信息泄露 | 密码只存 BCrypt 哈希；`db.properties` 与 `.env` 不入库（仅保留 `.example`）；错误页不输出堆栈、SQL 与服务器路径；日志键名脱敏 | `validators`/`AuthService`、`.gitignore`、`error/*` |
+| 点击劫持 / 嗅探 | 响应头 `X-Frame-Options`、`X-Content-Type-Options`、`Referrer-Policy`、CSP | `SecurityFilter` |
 
-应用与 JDBC URL 默认采用 `Asia/Shanghai`。生产部署应统一 JVM、Tomcat 与 MySQL 时区。业务错误显示可理解提示，通用错误页不输出堆栈、SQL 或服务器路径。
+### 5.5 异常与错误处理
 
-## 8. JDK 8 适配
+- 业务异常统一抛 `BusinessException`（中文可读原因），由 Action 捕获后回填表单字段错误或 flash 消息，不落库；
+- 未被捕获的异常由 `struts.xml` 全局异常映射渲染 `error.jsp`，不输出堆栈、SQL、路径；
+- 未知路由返回 404；无权限渲染 403；参数错误返回表单提示或 400；
+- DAO 层异常经 `DbErrors.fail` 包装为运行时异常，保留原因但不直接展示给用户；
+- 数据库连接失败时 `/health` 返回 503（`database=DOWN`），便于部署脚本判定。
 
-- 编译级别：`pom.xml` 使用自定义属性 `java.version=1.8` 配置 `maven-compiler-plugin` 的 `source/target`，不使用 JDK 9+ 才支持的 `maven.compiler.release`。
-- 不使用 Java 9+ API：`Set.of(...)` 由 `com.example.scriptbooking.util.Sets.of(...)` 替代；`String.isBlank()` 由 `trim().isEmpty()` 替代。
-- 依赖兼容 JDK 8：MySQL Connector/J `8.0.33`、JUnit Jupiter `5.10.3`、Servlet API `4.0.1`、JSP API `2.3.3`、JSTL `1.2`、jBCrypt `0.4`。
-- 运行环境：Tomcat 9 在 JDK 8 上提供 Servlet 4.0 与 JSP 2.3；更高版本 JDK 也能构建，产物仍为 Java 8 字节码（major version 52）。
-- 若本机 Maven 全局 `conf/settings.xml` 注入了 `maven.compiler.source/target`，本项目使用独立属性名，不受其覆盖。
+### 5.6 时间、编码与 JDK 8 适配
+
+- 应用与 JDBC URL 默认 `Asia/Shanghai`；生产部署要求 JVM、Tomcat 与 MySQL 时区一致；
+- 全链路 UTF-8：`SecurityFilter` 设置请求/响应编码，`struts.i18n.encoding=UTF-8`，页面 `pageEncoding`；
+- 编译级别 1.8：`pom.xml` 用自定义属性 `java.version=1.8` 配置 `source/target`（不使用 JDK 9+ 的 `release` 参数，避免被全局 Maven 配置覆盖）；
+- 不使用 Java 9+ API：`Set.of` 由 `util.Sets.of` 替代，`String.isBlank` 由 `trim().isEmpty()` 替代；
+- 依赖版本均兼容 JDK 8：MySQL Connector/J 8.0.33、JUnit Jupiter 5.10.3、Servlet API 4.0.1、JSP API 2.3.3、JSTL 1.2、jBCrypt 0.4、Struts 2.5.26；
+- 字节码经 `javap` 核验为 major version 52。
+
+## 6. 扩展性分析
+
+考核要求回答“新增一类业务需改动多少处”。以“新增一类与房间同级的资源——**剧本主题（theme）管理**”为例，按现有分层需要改动：
+
+| 层 / 文件 | 改动内容 | 是否必须 |
+| --- | --- | --- |
+| `sql/schema.sql` + `sql/upgrade-theme.sql` | 建表、唯一约束、CHECK | 是 |
+| `model/Theme.java` | 实体与字段 | 是 |
+| `dao/ThemeDao.java` | `PreparedStatement` 增删改查与分页 | 是 |
+| `service/ThemeService.java` | 校验与唯一性检查 | 是 |
+| `action/AdminThemeAction.java` | 列表 / 表单 / 保存 / 状态 | 是 |
+| `struts.xml` | 新增 `/admin/themes` 包与 `managerStack` | 是 |
+| `views/admin/themes.jsp`、`theme-form.jsp` | 列表与表单视图 | 是 |
+| `views/common/header.jspf`（后台导航菜单） | 菜单入口 | 是 |
+| `docs/routes.md`、`docs/database-design.md` | 接口与库表文档同步 | 是（文档） |
+
+即**业务代码 5 个文件 + 配置 1 处 + 视图 2～3 个 + SQL 1 个**，约 10 处改动，全部属于“新增文件 + 集中注册”，不需要改认证、授权、CSRF、分页、日志、错误处理、会话、过滤器等横切代码。原因：
+
+1. **横切逻辑在拦截器栈与 Action 基类**：新模块直接复用 `managerStack`（登录 + 角色 + CSRF）与 `BaseAction`（参数取整、`redirectTo`、`notFound`/`forbid`/`badRequest` 返回、flash 提示、一次性 token）；
+2. **业务规则集中在 Service**：修改既有规则（如改期条件）只改 `BookingService`，Action 与 JSP 不需要跟着改；
+3. **SQL 集中在 DAO**：库表字段调整只影响对应 DAO 与模型，不会扩散到视图；
+4. **视图按模块分目录**：`/WEB-INF/views/admin/*.jsp`，新增模块不触碰其他页面。
+
+**分层代价**：简单只读页面（如前台目录）不走 Service 而直连 DAO，是为了避免无规则的空转发；一旦该模块出现写操作，应补 Service，这也说明分层是按“是否承担规则/事务”而非机械套模板。
+
+## 7. 非功能需求的设计对应
+
+| 非功能项 | 设计措施 | 证据 |
+| --- | --- | --- |
+| 安全性 | 见 5.4；`SecurityFilter` + `AuthInterceptor` + 数据库约束三层防护 | `docs/requirements.md` NFR-01/02、`docs/routes.md` |
+| 性能 | 列表分页；筛选列建组合索引；静态资源 `Cache-Control: public, max-age=86400`；报表数据单接口 JSON 一次返回；不依赖外部 CDN | 数据库索引见 `database-design.md`；提交 `56286e4` |
+| 并发一致性 | 场次行锁 + 单事务；`booked_count` CHECK 兜底；对账脚本 | `BookingService`、`sql/check_booking_capacity.sql` |
+| 可靠性 / 可部署 | 独立 Tomcat 实例、配置外置、`/health` 双条件探活、`deploy/verify.sh` 五项检查与失败退出码 | `DEPLOY.md`、`deploy/` |
+| 可维护性 | 按层分包、规则集中 Service、关键写操作审计日志、访问日志过滤器 | 包结构、`sys_operation_log`、`AccessLogFilter` |
+| 可测试性 | 校验、限流、回跳白名单做成无容器依赖的静态/工具方法，JUnit 5 直接测试（20 个用例） | `src/test/java` |
+| 兼容性 | JDK 8 编译目标 + Java EE 8 命名空间，无 `jakarta.*`；源码检索为 0 | `pom.xml`、`docs/final-audit.md` |
+| 可用性 / 无障碍 | 表单错误回显、明确中文提示、响应式布局、键盘可操作；不泄露内部错误 | `views/**`、`BusinessException` |
+| 数据可初始化 | `schema.sql`（9 张表）/ `seed.sql` / 6 个 `upgrade-*.sql` 增量脚本 | `sql/` |
+
+## 8. 与代码一致性核对
+
+为回应“架构文档复评修正与代码不一致部分”，下表给出文档关键断言与源码的对应关系（可逐条 grep 核对）：
+
+| 文档断言 | 代码 / 配置证据 | 状态 |
+| --- | --- | --- |
+| Web 层为 Struts 2 Action（非早期 Servlet） | `src/main/resources/struts.xml`、`action/*Action.java`（14 个） | 已核对 |
+| 权限由拦截器栈按路由控制，共 7 个栈 | `struts.xml` `<interceptor-stack>` 7 个 + `<package>` 分组 | 已核对 |
+| `AuthInterceptor` 做登录、角色、CSRF 校验 | `interceptor/AuthInterceptor.java` | 已核对 |
+| `SecurityFilter` 下发 CSP 等安全头并保护 `/uploads/**` | `filter/SecurityFilter.java` | 已核对 |
+| 事务中行锁 + `booked_count` 同事务更新 | `service/BookingService.java`、`dao/SessionDao.java` | 已核对 |
+| 条件唯一预约由生成列 `active_user_session` 实现 | `sql/schema.sql` `booking.active_user_session` + `uk_booking_active` | 已核对 |
+| 共 9 张表，含 `room` 表 | `sql/schema.sql`（`CREATE TABLE` 9 次） | 已核对 |
+| 20 个单测、4 个测试类 | `src/test/java/**`（`@Test` 计数 20） | 已核对 |
+| `/health` 绕过 Struts 由 `HealthServlet` 处理 | `web/HealthServlet.java`、`struts.xml` `struts.action.excludePattern=/health.*` | 已核对 |
+| 登录限流为 JVM 内存计数，按账号 + IP | `util/LoginThrottle.java`、`service/AuthService.java` | 已核对 |
+
+**V1.1 修正的前次不一致**：
+
+1. 旧文档仍写 “Servlet Controller / `AuthServlet` / `BookingServlet`”，而代码已迁移为 `AuthAction` / `BookingAction`；本文与 `requirements.md`、`routes.md` 已统一按 Struts 2 Action 描述；
+2. 旧路由清单缺 `/register`、`/admin/rooms/**`、`/bookings/reschedule`、`/admin/api/stats`、`/health` 等，已按 `struts.xml` 补齐；
+3. 旧数据库文档缺 `room` 表及注册手机号/邮箱、改期字段，已按 `schema.sql` 补齐为 9 张表；
+4. 旧已知限制仍写“登录无限流 / 无封面上传 / 无注册”，与实现相反，已删除过期条目并重写为当前真实限制。
+
+## 9. 已知架构限制
+
+- 单实例部署：登录限流计数在 JVM 内存，多实例时各实例独立；
+- 封面文件保存在部署目录 `/uploads/covers/`，重新部署会丢失；
+- 数据库连接使用 `DriverManager`，未接连接池；生产应改为 JNDI DataSource；
+- 无后台调度器，场次状态由人工维护；
+- 无缓存/消息队列，热点场次下单依赖单行锁串行化；
+- 容器化文件配置完整但因开发机禁用 WSL 未实跑，正式路线为独立 Tomcat 9 实例。
+
+完整清单见 [docs/known-limitations.md](known-limitations.md)。
