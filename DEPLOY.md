@@ -133,6 +133,10 @@ sys_operation_log  sys_role  sys_user  sys_user_role
 ## 5. 部署 WAR
 
 ```powershell
+# 重新部署（覆盖已有应用）前建议先备份上传封面，脚本见 5.2
+powershell -ExecutionPolicy Bypass -File deploy\backup-uploads.ps1 `
+    -WebApp D:\deploy\tomcat9\webapps\script-booking-system -BackupDir D:\deploy\backup
+
 Copy-Item target\script-booking-system.war D:\deploy\tomcat9\webapps\
 ```
 
@@ -151,6 +155,57 @@ Tomcat 的 `autoDeploy=true` 会在启动时自动展开 WAR；若目录已存�
 本项目的正式封面直接放进 `webapp/assets/img/`，再用 `sql/upgrade-script-covers.sql` 把库指过去，
 避开这个坑。这是当前实现的已知限制，若要根治应把上传目录外置并用 Servlet 提供读取。
 
+### 5.2 上传封面自动备份与恢复（部署脚本 / 定时任务）
+
+仓库提供两个等价脚本，均**只打包 `uploads/covers/` 下真实上传的文件**（跳过占位 `README.txt`），
+先写临时包再改名，默认保留最近 10 份（`KEEP` / `-Keep` 可调），目录不存在或无上传文件时以退出码 0 跳过，适合直接放进发布脚本与定时任务：
+
+| 脚本 | 适用环境 | 用法 | 产物 |
+| --- | --- | --- | --- |
+| `deploy/backup-uploads.sh` | Linux / Git Bash | `./deploy/backup-uploads.sh [应用部署目录] [备份目录]` | `backup/uploads-YYYYmmdd-HHMMSS.tar.gz` |
+| `deploy/backup-uploads.ps1` | Windows PowerShell 5.1+ | `powershell -ExecutionPolicy Bypass -File deploy\backup-uploads.ps1 -WebApp <应用部署目录> [-BackupDir <备份目录>] [-Keep 10]` | `uploads-YYYYmmdd-HHMMSS.zip` |
+
+应用部署目录未传时默认取 `$CATALINA_BASE/webapps/script-booking-system`（外置 `docBase` 时请显式传入实际目录）。
+
+**（1）发布前备份（写进部署步骤，已在上方第 5 节给出）**
+
+```bash
+# Linux / Git Bash
+./deploy/backup-uploads.sh "$CATALINA_BASE/webapps/script-booking-system" /var/backups/script-booking \
+  && cp target/script-booking-system.war "$CATALINA_BASE/webapps/"
+```
+
+**（2）每日定时备份（可选，防止误删 / 误覆盖）**
+
+```bash
+# Linux：crontab -e 加入，每天 23:30 备份
+30 23 * * * /opt/script-booking/deploy/backup-uploads.sh /opt/tomcat/webapps/script-booking-system /var/backups/script-booking
+```
+
+```powershell
+# Windows：将脚本复制到 D:\deploy\scripts\ 后注册任务计划，每天 23:30 执行
+schtasks /Create /SC DAILY /ST 23:30 /TN "script-booking-backup-uploads" /F /TR `
+  "powershell -ExecutionPolicy Bypass -File D:\deploy\scripts\backup-uploads.ps1 -WebApp D:\deploy\tomcat9\webapps\script-booking-system -BackupDir D:\deploy\backup"
+```
+
+**（3）重新部署后恢复**
+
+```bash
+# Linux / Git Bash：WAR 展开完成后把最近一份备份解回上传目录
+tar -xzf /var/backups/script-booking/uploads-<时间戳>.tar.gz \
+  -C "$CATALINA_BASE/webapps/script-booking-system/uploads/covers"
+```
+
+```powershell
+# Windows
+Expand-Archive -Path D:\deploy\backup\uploads-<时间戳>.zip `
+  -DestinationPath D:\deploy\tomcat9\webapps\script-booking-system\uploads\covers -Force
+```
+
+数据库里 `script_book.cover_path` 存的是相对路径（如 `/uploads/covers/script-xxxx.png`），封面文件名由服务端生成、不会变化，
+因此**按目录整体备份与恢复即可，不需要改库**。若希望彻底摆脱“重新部署要备份”，
+可改用 `webapp/assets/img/` 随包发布并执行 `sql/upgrade-script-covers.sql`（见 5.1）。
+
 ---
 
 ## 6. 数据库连接与外部配置
@@ -162,6 +217,10 @@ Tomcat 的 `autoDeploy=true` 会在启动时自动展开 WAR；若目录已存�
 | `DB_URL` | `db.url` | JDBC 连接串 |
 | `DB_USERNAME` | `db.username` | 数据库账号 |
 | `DB_PASSWORD` | `db.password` | 数据库口令 |
+| `DB_POOL_MAX` | `db.pool.max` | 连接池最大物理连接数，默认 `10` |
+| `DB_POOL_TIMEOUT_MS` | `db.pool.timeoutMs` | 连接池借出等待超时（毫秒），默认 `5000` |
+
+`util/Database` 内置轻量连接池（无第三方依赖）：优先复用空闲连接，借出前 `isValid(2s)` 校验，归还时回滚未提交事务并恢复 `autoCommit`，JVM 退出时关闭空闲连接；连接池满且等待超时会抛出“数据库连接繁忙”提示，而不是让请求线程无限等待。
 
 生产环境建议用环境变量注入，不要把口令写进 WAR。在 `setenv.bat` 里追加：
 
@@ -479,6 +538,7 @@ curl -I http://localhost:8081/script-booking-system/login
 - [ ] 手机/另一台设备能打开局域网地址并登录
 - [ ] `player` 能提交预约，场次余位减少
 - [ ] `player` 能改期，原场次余位恢复、目标场次减少
+- [ ] 重新部署前已用 `deploy/backup-uploads.*` 备份 `uploads/covers/`，部署后已恢复（有上传封面时）
 - [ ] 重启 Tomcat 后数据仍在（数据库独立于应用）
 - [ ] `deploy\verify.ps1`（或 `deploy/verify.sh`）退出码为 0
 
@@ -499,5 +559,6 @@ curl -I http://localhost:8081/script-booking-system/login
 | 上下文路径模板 | `deploy/tomcat/conf/Catalina/localhost/app.xml.template` | 把应用挂到 `/` 或任意前缀 |
 | 实例参数模板 | `deploy/setenv.bat.template`、`deploy/setenv.sh.template` | JDK、端口、数据库、JVM 参数集中处 |
 | 部署后验证 | `deploy/verify.ps1`、`deploy/verify.sh` | 一条命令验证健康检查、登录页、静态资源 |
+| 上传封面备份 | `deploy/backup-uploads.sh`、`deploy/backup-uploads.ps1` | 重新部署前 / 定时备份并保留最近 10 份（见 5.2） |
 | 配置示例 | `src/main/resources/db.properties.example` | 本地开发配置模板（真文件不入库） |
 
