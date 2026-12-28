@@ -2,9 +2,24 @@
 
 面向单店剧本杀门店的排期与预约系统：后台管剧本、房间、场次、预约与评价，前台供玩家浏览剧本、选场次、下单、改期、评价。课程项目，技术栈固定为 **Java EE 8（`javax.*`）+ Struts 2 + JSP + MySQL 8 + Tomcat 9**，打包为 WAR 部署，不使用 Spring Boot，不使用 Tomcat 10 及以上版本（其 Servlet 命名空间已更换，本项目不适用）。
 
+- 需求文档：[docs/requirements.md](docs/requirements.md)（角色权限、功能需求、业务规则、异常流程、非功能需求、追踪矩阵与验收标准）
+- 架构与数据库文档：[docs/development-spec.md](docs/development-spec.md)（架构设计：分层、选型取舍、扩展性、一致性核对）、[docs/database-design.md](docs/database-design.md)（数据库设计：9 张表、范式与索引）、[docs/routes.md](docs/routes.md)（接口清单与权限）
+- AI 使用日志：[AI_LOG.md](AI_LOG.md)（AI 工具、使用流程、基线冲突与人工修改记录）
+- 评审与整改台账：[docs/iteration-log.md](docs/iteration-log.md)（三次评审、中期检查、整改闭环率）
+- 答辩材料：[docs/defense.md](docs/defense.md)（陈述稿、演示脚本、AI 使用说明、质询准备）
 - 部署方式：[DEPLOY.md](DEPLOY.md)（从零可复现：独立 Tomcat 实例、端口与路径外置、健康检查）
 - 部署交接单：[docs/pair-deploy-handoff.md](docs/pair-deploy-handoff.md)
 - 已知限制：[docs/known-limitations.md](docs/known-limitations.md)
+
+## AI 使用声明
+
+本项目在开发过程中使用了 AI 编程助手（CodeBuddy 内置助手，模型 DeepSeek-V4.1-Flash）辅助编码，特此声明：
+
+- **使用范围**：生成样板代码（DAO 字段映射、JSP 表单骨架）、解释编译/运行报错、列举测试边界、SQL/DDL 草稿。版本与依赖选型、事务与并发控制、权限与归属校验、最终是否采纳由本人决定。
+- **使用流程**：每次先声明 Java EE 8 基线；AI 原始输出原样留档于 [`docs/ai-draft/`](docs/ai-draft/)（不参与编译）；逐行审查并修改后记入 [`docs/ai-review.md`](docs/ai-review.md)；最后经 `mvn test`、页面实测或数据库核对验证。
+- **留痕记录**：共 15 条使用记录、8 项基线/设计冲突处置与人工修改对照表，详见 [`AI_LOG.md`](AI_LOG.md)。
+- **未采纳示例**：AI 曾建议改期“名额不用动”、生成 `jakarta.*` 包名与 JSTL 3.0 URI、用字符串拼接 SQL、改房间名时级联改写历史场次——均已拒绝并按记录修改。
+- **本人责任**：进入 `src/` 的代码均经人工审查、修改与本地验证，AI 生成内容未直接作为最终交付；未使用 AI 整包代做项目，未伪造运行结果、测试数据或提交记录。
 
 ## 技术栈
 
@@ -21,7 +36,7 @@
 
 ## 功能
 
-**玩家端**：剧本列表与详情（类型、人数、时长、难度、标签、评分）→ 场次列表（按时间排序、实时余位）→ 提交预约（人数、联系人、手机号）→ 我的预约（详情、取消、改期）→ 评价（仅已完成场次可评，一单一评）。
+**玩家端**：注册与登录 → 剧本列表与详情（类型、人数、时长、难度、标签、评分）→ 场次列表（按时间排序、实时余位）→ 提交预约（人数、联系人、手机号）→ 我的预约（详情、取消、改期）→ 评价（仅已完成场次可评，一单一评）。
 
 **管理端**：数据报表（预约状态分布、趋势、热门剧本、评价与场次状态）、剧本管理（含封面上传）、房间管理（可用 / 检修）、场次排期、预约管理（到店、完成、未到店、代客取消）、评价审核、操作日志、用户管理。
 
@@ -82,14 +97,15 @@ $CATALINA_HOME/bin/startup.sh
 ## 目录结构
 
 ```
-script_kil/
+javaee-cd-2026-24110741080-zhangxingli/
 ├── pom.xml                 Maven 配置（war，finalName=script-booking-system，编译级别 1.8）
 ├── README.md               本文件
+├── AI_LOG.md               AI 辅助开发使用日志（工具、流程、冲突处置与人工修改）
 ├── DEPLOY.md               部署手册：从零复现 + 故障分支
 ├── Dockerfile              容器镜像（备选路线）
 ├── docker-compose.yml      MySQL 8 + 应用，口令走 .env
 ├── deploy/                 端口模板、setenv 模板、上下文描述符模板、验证脚本
-├── docs/                   架构、库表、路由、测试报告、AI 审查留痕、配对交接单
+├── docs/                   需求、架构、数据库、接口、测试、评审台账、答辩材料、AI 审查留痕、交接单
 ├── sql/                    建库建表、演示数据、增量升级脚本
 └── src/
     ├── main/java/com/example/scriptbooking/
@@ -126,20 +142,33 @@ script_kil/
 | 健康检查 | `/health` 进程 + 数据库双条件，任一项异常返回 503 |
 | 部署验证 | `deploy/verify.sh` / `verify.ps1` 五项检查，失败退出码 1 |
 | 基线合规 | 源码与配置中无 Tomcat 10+ 依赖、无新命名空间包名 |
-| 版本控制 | 单一 `main` 分支，提交按 `feat/fix/docs/chore/test` 前缀分类 |
+| 版本控制 | 基于 `script-kill` 的 27 次提交历史（2026-11-03 ～ 12-01，按周推进）延续到本仓库；文档整改经 `docs/outline-align` 分支提交/合并；提交按 `feat/fix/docs/chore/test/refactor` 前缀分类；发布标签 `v1.0` |
+
+## 仓库过程说明
+
+- **提交粒度与分布**：功能、修复、重构、文档类提交分开，2026-11-03 ～ 2026-12-01 共 27 次提交（11-03 项目骨架、11-25/26 房间与改期、11-28 ～ 12-01 部署加固与交付自查），按周推进；早期“README 建立后删除重建”的两次操作保留历史不重写。
+- **分支使用**：功能与文档整改在独立分支完成再合入 `main`（本次文档修订分支 `docs/outline-align`，对应 PR 见仓库 Pull requests 记录）。
+- **AI 留痕与实际提交对应**：`AI_LOG.md` 第 2 节每条均标注证据文件；`docs/ai-review.md` 对应提交 `c9c2eb8`（房间 AI 审查）、`2b2e1d2`（改期 AI 审查），最终实现见 `e434719`、`f19e052`。
+- **未纳入的文件**：原仓库中的课程实验报告（`javaEE实验报告/`）与课程设计无关，未推送到本仓库；本仓库只保留课程设计所需的文档、数据库脚本与源代码。
 
 ## 文档索引
 
 | 文档 | 内容 |
 | --- | --- |
-| [DEPLOY.md](DEPLOY.md) | 部署手册：环境、初始化、实例、配置外置、验证、故障分支、附录 |
-| [docs/development-spec.md](docs/development-spec.md) | 分层、状态机、容量与并发设计 |
-| [docs/database-design.md](docs/database-design.md) | 9 张表的结构与关系 |
-| [docs/routes.md](docs/routes.md) | 路由清单与权限 |
-| [docs/test-report.md](docs/test-report.md) | 测试用例与结果 |
-| [docs/ai-review.md](docs/ai-review.md) | AI 初稿、基线冲突与逐条审查结论 |
-| [docs/pair-deploy-handoff.md](docs/pair-deploy-handoff.md) | 配对部署交接单 |
-| [docs/known-limitations.md](docs/known-limitations.md) | 已知限制（上传目录、单实例、无 HTTPS 等） |
+| [docs/requirements.md](docs/requirements.md) | 需求规格说明书：角色权限、FR-01 ～ FR-33、业务规则、状态机、异常流程 EX-01 ～ EX-17、追踪矩阵、验收标准 |
+| [docs/development-spec.md](docs/development-spec.md) | 架构设计说明书：分层与模块、技术选型取舍（12 项）、关键设计、扩展性分析、非功能对应、与代码一致性核对 |
+| [docs/database-design.md](docs/database-design.md) | 数据库设计说明书：9 张表逐字段、范式与反范式取舍、索引与查询匹配、容量估算、升级脚本 |
+| [docs/routes.md](docs/routes.md) | 接口清单与权限：43 条接口条目、参数、权限栈、响应、异常与 JSON 字段 |
+| [docs/test-report.md](docs/test-report.md) | 测试报告：20 个单测明细、构建与基线、部署与配对验证、功能/异常/权限/一致性用例、缺陷与未执行项 |
+| [docs/iteration-log.md](docs/iteration-log.md) | 文档评审与整改台账：三次评审、中期检查、闭环率与遗留项 |
+| [docs/defense.md](docs/defense.md) | 答辩材料：3 分钟陈述稿、2 分 20 秒演示脚本、AI 使用说明、质询准备与检查清单 |
+| [AI_LOG.md](AI_LOG.md) | AI 使用日志：工具与流程、15 条使用记录、8 项冲突处置、人工修改与部署建议 |
+| [docs/ai-review.md](docs/ai-review.md) | AI 初稿、基线冲突与逐条审查结论（含房间与改期运行验证表） |
+| [docs/final-audit.md](docs/final-audit.md) | 交付前审查记录与逐项证据 |
+| [docs/pair-deploy-handoff.md](docs/pair-deploy-handoff.md) | 配对部署交接单与回执要素 |
+| [DEPLOY.md](DEPLOY.md) | 部署手册：环境、初始化、独立实例、配置外置、验证、故障分支、附录 |
+| [docs/known-limitations.md](docs/known-limitations.md) | 已知限制（上传目录、单实例、内存限流、容器未实跑等 12 条） |
+| [docs/register-test-cases.md](docs/register-test-cases.md) | 注册页面交互测试用例清单（R-01 ～ R-19） |
 
 ## 已知限制
 
