@@ -5,7 +5,7 @@
 | 项目名称 | 雾灯剧场 · 剧本杀场次管理与预约系统（`script-booking-system`） |
 | 数据库 | MySQL 8.0 / InnoDB / `utf8mb4`（`utf8mb4_0900_ai_ci`） |
 | 库名 | `script_booking` |
-| 文档版本 | V1.1（2026-12-28） |
+| 文档版本 | V1.2（2026-12-28，按第一次平台评语补强表清单约束、连接池与余位校验脚本说明） |
 | 关联文档 | [需求规格说明书](requirements.md)、[架构设计说明书](development-spec.md)、[接口清单](routes.md) |
 
 ### 文档修订记录
@@ -16,6 +16,7 @@
 | V0.2 | 2026-11-25 ～ 2026-11-26 | 新增 `room` 房间表（含容量 2–30 CHECK 与状态）；预约表新增 `original_session_id`、`reschedule_count` 以支撑改期 | 实验四、实验五；`sql/upgrade-room.sql`、`sql/upgrade-booking-reschedule.sql` |
 | V1.0 | 2026-11-30 ～ 2026-12-01 | 补充注册手机号/邮箱唯一约束与对应升级脚本；同步 9 张表最终结构 | `sql/upgrade-register-phone.sql`、`sql/upgrade-user-email.sql` |
 | V1.1 | 2026-12-28 | 按考核大纲补全为数据库设计说明书：逐表字段清单、范式与反范式说明、索引与查询匹配分析、容量估算与升级脚本对照；修正前版遗漏的 `room` 表与字段 | 考核大纲环节五；整改见 [docs/iteration-log.md](iteration-log.md) |
+| V1.2 | 2026-12-28 | 表清单补「约束 / 索引名」列并注明与 `schema.sql` 的对应；补应用侧连接池说明；新增 `check_booking_capacity.sql` 的使用场景、调度方案与告警处置（9.1 ～ 9.4） | 平台第一次评语（架构与数据库文档第 1 条、数据库脚本第 1 条）；流程见 `docs/iteration-log.md` 第 8 节 |
 
 ## 1. 设计目标与约束
 
@@ -24,21 +25,24 @@
 3. **保留历史**：核心业务数据不做物理删除，用状态字段表达停用/取消/隐藏，保证预约、评价与审计可追溯；
 4. **支持审计**：关键写操作在同事务写 `sys_operation_log`；
 5. **MySQL 8 特性合理使用**：CHECK 约束、生成列（条件唯一索引）、`DECIMAL` 金额、`ENUM` 枚举、`ON UPDATE CURRENT_TIMESTAMP`；
-6. 表数量控制在 9 张，不预先拆分不存在的扩展点。
+6. 表数量控制在 9 张，不预先拆分不存在的扩展点；
+7. **连接管理**：应用侧不引入第三方连接池，由 `com.example.scriptbooking.util.Database` 内置轻量连接池复用物理连接（默认上限 10、借出前 `isValid` 校验、归还时回滚未提交事务并恢复 `autoCommit`，可用 `db.pool.max` / `db.pool.timeoutMs` 或环境变量 `DB_POOL_MAX` / `DB_POOL_TIMEOUT_MS` 调整）；对账脚本走一次性短连接，执行完即断开。设计见 [架构设计说明书第 4 节](development-spec.md)。
 
 ## 2. 表清单与关系
 
-| # | 表 | 用途 | 关键约束 |
-| --- | --- | --- | --- |
-| 1 | `sys_user` | 用户账号 | `username`、`email`、`phone` 唯一；`password_hash` 为 BCrypt 哈希；状态 `ACTIVE/DISABLED` |
-| 2 | `sys_role` | 角色字典 | `role_code` 唯一：`ADMIN/MANAGER/STAFF/PLAYER/VIEWER` |
-| 3 | `sys_user_role` | 用户-角色多对多 | `(user_id, role_id)` 联合主键，外键关联用户与角色 |
-| 4 | `script_book` | 剧本档案 | `script_code` 唯一；人数与时长 CHECK；状态 `PENDING/ACTIVE/INACTIVE` |
-| 5 | `room` | 房间档案 | `room_code`、`room_name` 唯一；容量 CHECK 2–30；状态 `ACTIVE/MAINTENANCE/DISABLED` |
-| 6 | `play_session` | 场次排期 | `session_code` 唯一；`script_id` 外键；容量/时间/价格 CHECK；`0 <= booked_count <= capacity` |
-| 7 | `booking` | 预约单 | `booking_code` 唯一；用户/场次外键；`party_size > 0`；生成列 `active_user_session` 唯一 |
-| 8 | `review` | 评价 | `booking_id` 唯一（一单一评）；评分 CHECK 1–5；状态 `PENDING/PUBLISHED/HIDDEN` |
-| 9 | `sys_operation_log` | 操作日志 | 操作人外键可空；`idx_log_created`、`idx_log_entity` |
+共 **9 张表**，均定义在 `sql/schema.sql`（`grep -c "CREATE TABLE" sql/schema.sql` → 9），逐表用途与关键约束如下，字段级明细见第 3 节：
+
+| # | 表 | 用途 | 关键约束 | 约束 / 索引名（与 `sql/schema.sql` 一致） |
+| --- | --- | --- | --- | --- |
+| 1 | `sys_user` | 用户账号 | `username`、`email`、`phone` 唯一；`password_hash` 为 BCrypt 哈希；状态 `ACTIVE/DISABLED` | `uk_sys_user_username`、`uk_sys_user_email`、`uk_sys_user_phone` |
+| 2 | `sys_role` | 角色字典 | `role_code` 唯一：`ADMIN/MANAGER/STAFF/PLAYER/VIEWER` | `uk_sys_role_code` |
+| 3 | `sys_user_role` | 用户-角色多对多 | `(user_id, role_id)` 联合主键，外键关联用户与角色 | 联合主键 `(user_id, role_id)`、`fk_user_role_user`、`fk_user_role_role` |
+| 4 | `script_book` | 剧本档案 | `script_code` 唯一；人数与时长 CHECK；状态 `PENDING/ACTIVE/INACTIVE` | `uk_script_code`、`ck_script_players`、`ck_script_duration` |
+| 5 | `room` | 房间档案 | `room_code`、`room_name` 唯一；容量 CHECK 2–30；状态 `ACTIVE/MAINTENANCE/DISABLED` | `uk_room_code`、`uk_room_name`、`ck_room_capacity` |
+| 6 | `play_session` | 场次排期 | `session_code` 唯一；`script_id` 外键；容量/时间/价格 CHECK；`0 <= booked_count <= capacity` | `uk_session_code`、`fk_session_script`、`ck_session_capacity`、`ck_session_time`、`ck_session_price` |
+| 7 | `booking` | 预约单 | `booking_code` 唯一；用户/场次外键；`party_size > 0`；生成列 `active_user_session` 唯一 | `uk_booking_code`、`uk_booking_active`、`fk_booking_user`、`fk_booking_session`、`ck_booking_party_size` |
+| 8 | `review` | 评价 | `booking_id` 唯一（一单一评）；评分 CHECK 1–5；状态 `PENDING/PUBLISHED/HIDDEN` | `uk_review_booking`、`fk_review_booking`、`fk_review_user`、`fk_review_moderator`、`ck_review_rating`、`ck_review_story`、`ck_review_dm`、`ck_review_atmosphere` |
+| 9 | `sys_operation_log` | 操作日志 | 操作人外键可空；按创建时间与实体检索 | `fk_log_operator`、`idx_log_created`、`idx_log_entity` |
 
 **关系**（ER 简述）：
 
@@ -311,6 +315,72 @@ CONSTRAINT uk_booking_active UNIQUE (active_user_session)
 | `sql/reset_passwords.sql` | 重置演示账号口令哈希 | 仅教学环境使用 |
 
 初始化顺序：`schema.sql` → `seed.sql` → `check_booking_capacity.sql`（见 `DEPLOY.md` 第 4 节）。历史库只按需执行对应 `upgrade-*.sql`，不重跑 `schema.sql`。
+
+### 9.1 `check_booking_capacity.sql` 余位对账：作用与原理
+
+`play_session.booked_count` 是为避免每次统计都聚合 `booking` 而保留的冗余计数（见 4.2），由 `BookingService` 在事务内与预约状态同步增减。脚本用同一口径反算：
+
+- 实际已占人数 = `booking` 中 `status IN ('CONFIRMED','CHECKED_IN')` 的 `party_size` 之和（与 `BookingService`、`SessionDao.changeBookedCount` 的口径一致）；
+- 若 `booked_count <> 实际已占人数`，说明存在并发漏更新、手工改库或脚本绕过服务层，查询会返回差异行；
+- 返回**空结果集即一致**；脚本本身只读（末尾的 `UPDATE` 修复语句默认注释，防止误执行）。
+
+### 9.2 使用场景
+
+| 场景 | 时机 | 目的 |
+| --- | --- | --- |
+| 回归核对 | 每次修改下单 / 取消 / 改期 / 场次取消逻辑并通过 `mvn test` 后 | 确认事务内两侧名额增减没有漏改 |
+| 部署验收 | 执行 `schema.sql` + `seed.sql` 后，以及 `DEPLOY.md` 第 7 节验证时 | 初始化数据与演示数据余位一致 |
+| 每日巡检 | 营业结束后定时执行（见 9.3） | 提前发现异常，不等玩家投诉 |
+| 现场定位 | 出现“余位为负 / 超卖 / 改期后余位不符”反馈时 | 快速定位差异场次，再决定是否修复 |
+| 修复后复核 | 执行注释中的修复 `UPDATE` 之后 | 确认差异归零，且修复需满足“无并发写入 + 已备份” |
+
+### 9.3 调度方案
+
+本项目**不建存储过程**：对账脚本保持只读、可审查、可重复执行，避免在业务库中留下可写对象；定时执行交给外部调度器，按“只读校验 → 非空即告警 → 人工确认后修复”的闭环处理。以下三种方式任选其一即可：
+
+**方案 A（推荐）：Linux cron + 结果非空告警**
+
+```bash
+# 每天 23:30 对账；-N -s 去掉列名与边框，结果为空文件即代表一致
+30 23 * * * mysql -uroot -p"$DB_PASS" -N -s --default-character-set=utf8mb4 script_booking \
+  < /opt/script-booking/sql/check_booking_capacity.sql \
+  > /var/log/script-booking/capacity-$(date +\%F).log 2>&1; \
+  [ -s /var/log/script-booking/capacity-$(date +\%F).log ] && \
+  echo "余位不一致，见 /var/log/script-booking/capacity-$(date +\%F).log" | \
+  mail -s "[雾灯剧场] 余位对账异常" ops@example.com
+```
+
+**方案 B：Windows 任务计划程序（与 `DEPLOY.md` 的 Windows 部署一致）**
+
+```powershell
+schtasks /Create /SC DAILY /ST 23:30 /TN "script-booking-capacity-check" /F /TR `
+  "cmd /c \"mysql.exe --default-character-set=utf8mb4 -uroot -p*** script_booking < D:\deploy\sql\check_booking_capacity.sql > D:\deploy\logs\capacity.log 2>&1\""
+```
+
+**方案 C（可选，需 DBA 权限）：MySQL EVENT 写入 `sys_operation_log`**
+
+```sql
+-- 需 event_scheduler = ON 且账号有 EVENT 权限；本项目默认未创建该事件，仅作备选方案
+SET GLOBAL event_scheduler = ON;
+CREATE EVENT IF NOT EXISTS ev_capacity_check
+ON SCHEDULE EVERY 1 DAY STARTS TIMESTAMP(CURDATE() + INTERVAL 1 DAY, '23:30:00')
+DO
+  INSERT INTO sys_operation_log(operator_id, action, entity_type, entity_id, detail, ip_address)
+  SELECT NULL, 'CAPACITY_MISMATCH', 'play_session', ps.id,
+         CONCAT('booked_count=', ps.booked_count, ', actual=',
+                COALESCE(SUM(CASE WHEN b.status IN ('CONFIRMED','CHECKED_IN') THEN b.party_size ELSE 0 END), 0)),
+         'mysql-event'
+  FROM play_session ps
+  LEFT JOIN booking b ON b.session_id = ps.id
+  GROUP BY ps.id, ps.booked_count
+  HAVING ps.booked_count <> COALESCE(SUM(CASE WHEN b.status IN ('CONFIRMED','CHECKED_IN') THEN b.party_size ELSE 0 END), 0);
+```
+
+### 9.4 结果处理
+
+1. **结果为空**：记录“一致”，无需处理；
+2. **结果非空**：先保留查询输出（场次 `id`、`session_code`、缓存值与实际值），确认无并发写入与备份后再取消注释执行修复 `UPDATE`，随后重跑脚本确认结果为空；同时排查是否有绕过 `BookingService` 的写入口；
+3. **根因修复**：若为代码缺陷（如新增写预约状态的分支未同步 `booked_count`），修 `SessionDao.changeBookedCount` 调用点并补页面/单测验证，修复记录写入 `sys_operation_log` 或运维记录，不靠手工改库收尾。
 
 ## 10. 安全与权限
 
