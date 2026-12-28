@@ -6,8 +6,8 @@
 | 项目类型 | Java EE 课程设计 |
 | 作者 / 学号 | 张兴利 / 24110741080 |
 | 仓库 | `javaee-cd-2026-24110741080-zhangxingli` |
-| 文档版本 | V1.1（2026-12-28，按课程设计考核大纲重构文档体系） |
-| 技术基线 | Java EE 8（`javax.*`）+ Struts 2.5.26 + JSP 2.3 + JSTL 1.2 + JDBC + MySQL 8 + Tomcat 9 + Maven |
+| 文档版本 | V1.2（2026-12-28，按第一次平台评语补充技术基线版本与基线合规描述） |
+| 技术基线 | Java EE 8（`javax.*`：Servlet 4.0 / JSP 2.3 / JSTL 1.2）+ Struts 2.5.26 + JDBC（MySQL Connector/J 8.x）+ MySQL 8.0 + Tomcat 9.0 + JDK 8 + Maven 3.8+ |
 
 ### 文档修订记录
 
@@ -17,6 +17,7 @@
 | V0.2 | 2026-11-25 ～ 2026-11-26 | 补充房间实体、预约改期的 6 条业务规则与状态机，补齐异常分支与页面实测验收项 | 实验四、实验五；提交 `9be2581`、`e434719`、`f19e052` |
 | V1.0 | 2026-11-30 ～ 2026-12-01 | 交付前自查：补充登录限流、登录回跳、健康检查等需求，范围边界与已知限制对齐实现 | `docs/final-audit.md`；提交 `595346b`、`a87ff2c`、`64fba8c` |
 | V1.1 | 2026-12-28 | 按考核大纲重组为正式需求规格说明书：补异常流程与边界场景、需求追踪矩阵、验收标准与实现对应关系 | 课程设计考核大纲；整改见 `docs/iteration-log.md` |
+| V1.2 | 2026-12-28 | 按第一次平台评语补全技术基线各组件版本号（Struts 2.5.26 等），展开「基线合规」目标，补验收标准第 9 条的核对项 | 平台第一次评语（需求规格说明书第 1、2 条）；见 `docs/iteration-log.md` 第 8 节 |
 
 > 版本演化依据原仓库真实提交记录整理，未改写历史结论；V1.1 仅补充文档结构、异常流程与追踪关系，不改变既有业务规则。
 
@@ -34,7 +35,7 @@
 2. **预约可管**：玩家在线选场次下单，余位实时准确；支持本人取消与一次改期，名额变化与预约状态在同一事务内完成。
 3. **流程闭环**：预约 → 到店核销 → 完成 → 评价 → 审核，全流程状态机可追溯。
 4. **管理有据**：后台提供数据报表、操作日志与用户启停，关键写操作留痕。
-5. **基线合规**：严格使用 Java EE 8（`javax.servlet.*`）+ Struts 2 + JSP + MySQL + Tomcat 9，不引入 Spring Boot、Jakarta EE 9+ 或 Tomcat 10+。
+5. **基线合规**：技术栈固定为 Java EE 8（`javax.servlet.*`、JSP 2.3、JSTL 1.2）+ Struts 2.5.26 + 原生 JDBC（仅 `PreparedStatement`，连接由 `util/Database.java` 内置轻量连接池统一管理）+ MySQL 8.0（`utf8mb4`）+ Tomcat 9.0 + JDK 8，使用 Maven 3.8+ 构建并产出 WAR 包；不引入 Spring Boot / Spring / MyBatis / JPA 等替代框架，不使用 `jakarta.*` 命名空间，不升级到 Jakarta EE 9+ 或 Tomcat 10+，前端不依赖 CDN 与外部服务。各组件版本与 [README.md](../README.md) 「技术栈」表保持一致。
 
 ### 1.3 范围
 
@@ -295,4 +296,4 @@ V1.0 面向单门店，包含前台（浏览、注册登录、预约、改期、
 | 6 | 权限与越权防护 | 不同角色访问越权路由返回 403/跳转；他人预约、评价操作被拒绝 |
 | 7 | 单元测试通过 | `mvn clean package`：20 个用例全部通过，产出 WAR |
 | 8 | 部署与健康检查通过 | 按 `DEPLOY.md` 独立部署；`deploy/verify.sh` 五项全过；`/health` 返回 `status=UP`、`database=UP` |
-| 9 | 基线合规 | 源码与配置检索 `jakarta`、`tomcat-10` 命中为 0 |
+| 9 | 基线合规 | 源码与配置检索 `jakarta`、`tomcat-10`、`spring-boot` 命中为 0；`pom.xml` 中 `struts2-core` 版本为 `2.5.26`、`javax.servlet-api` 为 `javax` 坐标；`mvn clean package` 在 JDK 8 下通过 |
