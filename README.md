@@ -16,7 +16,8 @@
 本项目在开发过程中使用了 AI 编程助手（CodeBuddy 内置助手，模型 DeepSeek-V4.1-Flash）辅助编码，特此声明：
 
 - **使用范围**：生成样板代码（DAO 字段映射、JSP 表单骨架）、解释编译/运行报错、列举测试边界、SQL/DDL 草稿。版本与依赖选型、事务与并发控制、权限与归属校验、最终是否采纳由本人决定。
-- **使用流程**：每次先声明 Java EE 8 基线；AI 原始输出原样留档于 [`docs/ai-draft/`](docs/ai-draft/)（不参与编译）；逐行审查并修改后记入 [`docs/ai-review.md`](docs/ai-review.md)；最后经 `mvn test`、页面实测或数据库核对验证。
+- **使用流程**：每次先声明 Java EE 8 基线；AI 原始输出原样留档于 [`docs/ai-draft/`](docs/ai-draft/)（不参与编译）；逐行审查并修改后记入 [`docs/ai-review.md`](docs/ai-review.md)（AI 代码审查记录，其中 3.1 节为 `RoomDao` 最终实现与 AI 草稿的逐点对照）；最后经 `mvn test`、页面实测或数据库核对验证。
+- **审查记录文件**：[`docs/ai-review.md`](docs/ai-review.md)（房间管理与预约改期两轮审查、基线冲突、人工修改与运行验证）、[`docs/ai-draft/RoomDao.draft.java`](docs/ai-draft/RoomDao.draft.java) / [`docs/ai-draft/rooms.draft.jsp`](docs/ai-draft/rooms.draft.jsp) / [`docs/ai-draft/BookingReschedule.draft.java`](docs/ai-draft/BookingReschedule.draft.java)（初稿留档），全量记录见 [`AI_LOG.md`](AI_LOG.md)。
 - **留痕记录**：共 15 条使用记录、8 项基线/设计冲突处置与人工修改对照表，详见 [`AI_LOG.md`](AI_LOG.md)。
 - **未采纳示例**：AI 曾建议改期“名额不用动”、生成 `jakarta.*` 包名与 JSTL 3.0 URI、用字符串拼接 SQL、改房间名时级联改写历史场次——均已拒绝并按记录修改。
 - **本人责任**：进入 `src/` 的代码均经人工审查、修改与本地验证，AI 生成内容未直接作为最终交付；未使用 AI 整包代做项目，未伪造运行结果、测试数据或提交记录。
@@ -28,7 +29,7 @@
 | 运行时 | JDK 8、Tomcat 9.0.x | Servlet 4.0 / JSP 2.3，`javax.servlet.*` |
 | Web 框架 | Struts 2.5.26 | 空扩展名约定（`action.extension=",action"`），拦截器做登录与 CSRF 校验 |
 | 视图 | JSP + JSTL + EL | 不使用脚本片段拼业务逻辑 |
-| 持久层 | JDBC + `PreparedStatement` | 手写 DAO，事务边界在 Service 层 |
+| 持久层 | JDBC + `PreparedStatement` + 内置轻量连接池 | 手写 DAO，事务边界在 Service 层；`util/Database` 自研连接池（默认上限 10、借用超时 5s，无第三方依赖） |
 | 数据库 | MySQL 8.0，`utf8mb4` | `booked_count` 与预约同事务更新 |
 | 口令 | BCrypt（cost 10） | 不存明文，不存可逆摘要 |
 | 构建 / 测试 | Maven 3.8+、JUnit 5 | `mvn clean package` 产出 `target/script-booking-system.war` |
@@ -72,9 +73,11 @@
 # 1. 环境：JDK 8、Maven 3.8+、MySQL 8、Tomcat 9
 java -version && mvn -v
 
-# 2. 初始化数据库（schema.sql 会 DROP 重建，勿对已有数据的库执行）
+# 2. 初始化数据库（schema.sql 会 DROP 重建，勿对已有数据的库执行；预期 9 张表）
 mysql -uroot -p --default-character-set=utf8mb4 -e "source sql/schema.sql"
 mysql -uroot -p --default-character-set=utf8mb4 -e "source sql/seed.sql"
+mysql -uroot -p --default-character-set=utf8mb4 -e "source sql/check_booking_capacity.sql"   # 预期：空结果
+
 
 # 3. 配置数据库连接（仓库只有 example，真实口令不入库）
 cp src/main/resources/db.properties.example src/main/resources/db.properties
@@ -87,12 +90,19 @@ mvn clean package          # 20 个单元测试随构建执行
 cp target/script-booking-system.war $CATALINA_HOME/webapps/
 $CATALINA_HOME/bin/startup.sh
 
-# 6. 访问
+# 6. 访问（预期：登录页 200；/health 返回 {"status":"UP","database":{"status":"UP",...}}）
 #    http://localhost:8080/script-booking-system/login
-#    http://localhost:8080/script-booking-system/health   → status=UP
+#    http://localhost:8080/script-booking-system/health
+#    演示账号 admin / manager / staff / player / viewer（口令 123456，见下表）
+
+# 7. 一键验证（预期：5 项 [PASS]，退出码 0）
+bash deploy/verify.sh http://127.0.0.1:8080/script-booking-system
+
+# 8. 重新部署前备份已上传封面（详见 DEPLOY.md 5.2）
+./deploy/backup-uploads.sh "$CATALINA_HOME/webapps/script-booking-system" ./backup
 ```
 
-完整部署（独立实例、端口与上下文路径外置、Linux / 容器备选、12 条故障分支）见 **[DEPLOY.md](DEPLOY.md)**。
+完整部署（独立实例、端口与上下文路径外置、上传封面自动备份脚本、Linux / 容器备选、12 条故障分支）见 **[DEPLOY.md](DEPLOY.md)**。
 
 ## 目录结构
 
@@ -104,7 +114,7 @@ javaee-cd-2026-24110741080-zhangxingli/
 ├── DEPLOY.md               部署手册：从零复现 + 故障分支
 ├── Dockerfile              容器镜像（备选路线）
 ├── docker-compose.yml      MySQL 8 + 应用，口令走 .env
-├── deploy/                 端口模板、setenv 模板、上下文描述符模板、验证脚本
+├── deploy/                 端口模板、setenv 模板、上下文描述符模板、验证脚本、上传封面备份脚本
 ├── docs/                   需求、架构、数据库、接口、测试、评审台账、答辩材料、AI 审查留痕、交接单
 ├── sql/                    建库建表、演示数据、增量升级脚本
 └── src/
@@ -163,10 +173,10 @@ javaee-cd-2026-24110741080-zhangxingli/
 | [docs/iteration-log.md](docs/iteration-log.md) | 文档评审与整改台账：三次评审、中期检查、闭环率与遗留项 |
 | [docs/defense.md](docs/defense.md) | 答辩材料：3 分钟陈述稿、2 分 20 秒演示脚本、AI 使用说明、质询准备与检查清单 |
 | [AI_LOG.md](AI_LOG.md) | AI 使用日志：工具与流程、15 条使用记录、8 项冲突处置、人工修改与部署建议 |
-| [docs/ai-review.md](docs/ai-review.md) | AI 初稿、基线冲突与逐条审查结论（含房间与改期运行验证表） |
+| [docs/ai-review.md](docs/ai-review.md) | AI 代码审查记录：初稿索引、基线冲突、人工修改与运行验证，含 `RoomDao` 最终实现对照（3.1 节） |
 | [docs/final-audit.md](docs/final-audit.md) | 交付前审查记录与逐项证据 |
 | [docs/pair-deploy-handoff.md](docs/pair-deploy-handoff.md) | 配对部署交接单与回执要素 |
-| [DEPLOY.md](DEPLOY.md) | 部署手册：环境、初始化、独立实例、配置外置、验证、故障分支、附录 |
+| [DEPLOY.md](DEPLOY.md) | 部署手册：环境、初始化、独立实例、配置外置、验证、上传封面自动备份与恢复（5.2）、故障分支、附录 |
 | [docs/known-limitations.md](docs/known-limitations.md) | 已知限制（上传目录、单实例、内存限流、容器未实跑等 12 条） |
 | [docs/register-test-cases.md](docs/register-test-cases.md) | 注册页面交互测试用例清单（R-01 ～ R-19） |
 

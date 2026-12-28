@@ -118,3 +118,29 @@
 | 测试与缺陷记录 | `docs/test-report.md`（第 3、11、12 节） |
 | 配对部署回执 | `docs/pair-deploy-handoff.md`、`README.md` |
 | 答辩材料 | `docs/defense.md` |
+
+## 8. 第一次平台评语整改（2026-12-28，平台第 1 轮评语）
+
+> 平台第一次评语按「需求规格说明书 / 架构与数据库文档 / README 与部署说明 / 数据库脚本 / AI 使用记录 / 提交规范」六组给出。逐条核查后：多数被点名的文件实际存在且内容完整（属评阅侧展示截断，如 `DEPLOY.md`、`docs/ai-review.md`、`sql/schema.sql`、表清单表格），本次仍按“让要点一眼可见”的标准补强表述并登记；`Database.java` 无连接池、提交未按批评语拆分等条目属实，已改代码与补文档。整改在修订分支 `fix/review-round1` 完成，按“文档与代码分开提交”拆为 8 个提交后合入 `main`。
+
+| # | 评语来源 | 评语要点 | 核查结论 | 整改落点（文件 / 方法） | 提交 / 验证 |
+| --- | --- | --- | --- | --- | --- |
+| P1-01 | 需求 1 | 技术基线缺 Struts 2 具体版本 | 表头已有 `Struts 2.5.26`，但各组件版本不够细、与 README「技术栈」表未逐项对齐 | `docs/requirements.md` 表头「技术基线」列出 Servlet 4.0 / JSP 2.3 / JSTL 1.2 / Struts 2.5.26 / Connector/J 8.x / MySQL 8.0 / Tomcat 9.0 / JDK 8 / Maven 3.8+，与 `README.md` 技术栈表一致 | `docs(需求): 补全技术基线版本号与基线合规目标说明` |
+| P1-02 | 需求 2 | 「1.2 目标」第 5 点基线合规被截断 | 第 5 点存在但只写到“Struts 2 + JSP”，未列版本与组件 | 展开为完整段落（版本、连接池、禁止项、不依赖 CDN），并在验收标准第 9 条补 `pom.xml` 版本核对项；文档版本升 V1.2 | 同上 |
+| P1-03 | 架构与数据库 1 | 「2. 表清单与关系」为空 | 表格 9 行均存在，评阅侧展示截断 | 增加引导句“共 9 张表，定义在 `sql/schema.sql`”，表清单新增「约束 / 索引名」列，逐表列全 `uk_*` / `fk_*` / `ck_*` / `idx_*` 名称；版本升 V1.2 | `docs(数据库): 补充表清单关键约束与余位校验脚本调度方案` |
+| P1-04 | 架构与数据库 2 | `Database.java` 不完整、缺连接池 | **属实**：原实现仅 `DriverManager.getConnection()` 直连，文档亦写“未接连接池” | `util/Database.java` 重写为完整轻量连接池（配置/借出/校验/归还回滚/代理/池满超时/关闭钩子/计数），保持 `getConnection()` 签名不变；`db.properties.example` 增 `db.pool.max`、`db.pool.timeoutMs`；`docs/development-spec.md` 新增 5.7 节、`docs/known-limitations.md` 第 8 条同步 | `feat(数据访问): Database 内置轻量连接池并统一连接归还`、`docs(架构): 补连接池设计说明并同步已知限制`；`mvn -B test` 20 用例通过；桩驱动冒烟验证借还/复用/池满超时/归还回滚全部通过 |
+| P1-05 | README 与部署 1 | 封面说明未提自动备份 | 原 `README.txt` 仅提示“提前备份”，无脚本与调度 | 新增 `deploy/backup-uploads.sh`（tar.gz）与 `deploy/backup-uploads.ps1`（zip）：只打真实上传文件、临时包改名、保留最近 10 份、目录缺失退出 0；`uploads/covers/README.txt` 补自动备份/恢复/定时命令；`DEPLOY.md` 新增 5.2 节并接入第 5 节发布步骤、附录 C/D | `docs(部署): 新增上传封面自动备份脚本并补全持久化说明`；两脚本实跑通过（正常 / 空目录 / 缺失目录 / 解压恢复） |
+| P1-06 | README 与部署 2 | README 列了 DEPLOY.md 但仓库没有 | `DEPLOY.md` 存在（500+ 行，503→580 行区间与 README 链接均有效），属展示截断 | 不改链接；在 `DEPLOY.md` 补 5.2 与附录条目，`README.md` 第 5/8 步接入备份脚本并把文档索引中 DEPLOY 行写清“上传封面自动备份与恢复（5.2）” | 同上 + `docs(README): 补复现步骤与文档检索入口` |
+| P1-07 | 数据库脚本 1 | 余位校验脚本缺存储过程 / 定时任务说明 | 脚本只读、无调度说明 | `docs/database-design.md` 新增 9.1 作用与原理、9.2 五类使用场景、9.3 三种调度方案（Linux cron / Windows 任务计划 / MySQL EVENT 写 `sys_operation_log`）、9.4 结果处理；说明不建存储过程的原因 | `docs(数据库): 补充表清单关键约束与余位校验调度方案` |
+| P1-08 | 数据库脚本 2 | schema.sql 内容未展示 | `sql/schema.sql` 完整（177 行、9 张表），已核对与文档第 3 节字段一致 | 无需改 SQL；在 `database-design.md` 表清单补约束/索引名列与 `grep -c "CREATE TABLE"` 核对方式，README 复现步骤第 2 步补 `check_booking_capacity.sql` 执行预期（空结果） | 同上 + README 提交；`grep -c "CREATE TABLE" sql/schema.sql` → 9 |
+| P1-09 | AI 使用记录 1 | AI_LOG 第 1 条缺 RoomDao 最终版本与草稿区别 | 原「处置」列只写改了什么，未给最终文件路径与 6 点差异 | `AI_LOG.md` 第 1 行「处置」列补最终文件 `dao/RoomDao.java` 与草稿 `docs/ai-draft/RoomDao.draft.java` 的 6 点区别；`docs/ai-review.md` 新增 3.1 节逐点对照表（类形态、连接、SQL、资源异常、列名、方法覆盖） | `docs(AI): 补充 RoomDao 最终实现对照与审查记录索引` |
+| P1-10 | AI 使用记录 2 | README 引用的 docs/ai-review.md 找不到 | 文件存在（8.6 KB，含实验四/五两轮审查） | README AI 使用声明补「审查记录文件」条目，列出 `docs/ai-review.md` 与 `docs/ai-draft/` 三个初稿文件的直达链接与内容摘要；`docs/ai-review.md` 补 3.1 节便于检索 | 同上 |
+| P1-11 | 提交规范 1 | 提交频率与规范度良好，继续保持 | 肯定项，无需改动 | 本轮继续按 `type(模块): 描述` 规范提交，本次评语整改共 8 个提交 | 见 `git log` |
+| P1-12 | 提交规范 2 | 文档与代码分开提交 | 采纳 | 本轮按模块拆分：代码提交（`feat(数据访问)`）与文档提交（需求 / 数据库 / 部署 / AI / 架构 / README / 台账）分离；不出现“代码 + 文档”混在一起的大提交 | 分支 `fix/review-round1` 8 个提交 |
+
+**本轮验证汇总**
+
+- `JAVA_HOME=<JDK 8> mvn -B test`：Tests run: 20, Failures: 0, Errors: 0（连接池改动未改变测试口径，未新增/删减用例）；
+- 连接池冒烟（桩 JDBC 驱动，不连真实库）：创建上限 2、池满等待约 200ms 抛“数据库连接繁忙”、归还后复用不新建、归还后代理不可再用、事务连接归还回滚并复位 `autoCommit`、`shutdown()` 清空空闲连接，全部通过；
+- 备份脚本：`deploy/backup-uploads.sh` 与 `.ps1` 均在临时部署目录实跑（2 个封面文件 → 压缩包 → 解压恢复），空目录与缺失目录退出码 0；
+- 表格/链接：`sql/schema.sql` 的 9 张表约束名与 `database-design.md` 表清单逐项核对；文档内相对链接检查无失效。

@@ -4,7 +4,7 @@
 | --- | --- |
 | 项目名称 | 雾灯剧场 · 剧本杀场次管理与预约系统（`script-booking-system`） |
 | 作者 / 学号 | 张兴利 / 24110741080 |
-| 文档版本 | V1.1（2026-12-28） |
+| 文档版本 | V1.2（2026-12-28，按第一次平台评语补连接池设计说明） |
 | 技术基线 | Java EE 8（`javax.*`）+ Struts 2.5.26 + JSP 2.3 + JSTL 1.2 + JDBC + MySQL 8 + Tomcat 9 + Maven 3.8+ |
 | 关联文档 | [需求规格说明书](requirements.md)、[数据库设计说明书](database-design.md)、[接口清单](routes.md)、[测试报告](test-report.md)、[AI_LOG](../AI_LOG.md) |
 
@@ -16,6 +16,7 @@
 | V0.2 | 2026-11-25 ～ 2026-11-26 | 复评修正：Web 层由 Servlet 迁移为 Struts 2 Action，补拦截器栈与权限矩阵、房间模块、预约改期事务与两侧名额同步设计 | 实验四、实验五；提交 `9be2581`、`e434719`、`f19e052` |
 | V1.0 | 2026-11-30 ～ 2026-12-01 | 与实现对齐：补 `SecurityFilter` / `AccessLogFilter`、`/health` 排除规则、配置外置与登录限流/回跳设计 | `docs/final-audit.md`；提交 `595346b`、`a87ff2c`、`64fba8c`、`642dd32` |
 | V1.1 | 2026-12-28 | 按课程设计考核大纲补全为正式架构设计说明书：增加技术选型与备选方案取舍依据、扩展性分析（新增一类业务的改动面）、非功能设计对应表、文档与代码一致性核对表 | 考核大纲环节五；整改见 [docs/iteration-log.md](iteration-log.md) |
+| V1.2 | 2026-12-28 | 新增 5.7 节“数据库连接池设计”，替换“未接连接池”的旧限制说明，与 `util/Database.java` 实现对齐 | 平台第一次评语（架构与数据库文档第 2 条）；流程见 `docs/iteration-log.md` 第 8 节 |
 
 > 说明：V0.2 的“Servlet → Struts 2”是原仓库实际发生的架构迁移（提交 `b0746c6` 及后续提交），本文按迁移后的代码为准；V1.1 补齐此前文档缺失的选型依据与一致性核对，不改变实现。
 
@@ -186,6 +187,22 @@ JSP 视图（/WEB-INF/views，JSTL + EL，不直接访问）     JSON 接口（/
 - 依赖版本均兼容 JDK 8：MySQL Connector/J 8.0.33、JUnit Jupiter 5.10.3、Servlet API 4.0.1、JSP API 2.3.3、JSTL 1.2、jBCrypt 0.4、Struts 2.5.26；
 - 字节码经 `javap` 核验为 major version 52。
 
+### 5.7 数据库连接池设计（`util/Database.java`）
+
+为在不引入第三方依赖的前提下避免每次请求都新建物理连接，`util/Database.java` 内置了一个轻量连接池，**对 DAO / Service 保持原有调用方式不变**（仍是 `try (Connection c = Database.getConnection())`）：
+
+| 设计点 | 实现 | 说明 |
+| --- | --- | --- |
+| 配置读取 | 环境变量 > `db.properties`（或 `-Dscriptbooking.config` 外部文件）> 代码默认值 | 与数据库连接参数同一套优先级；新增 `db.pool.max`（默认 10）、`db.pool.timeoutMs`（默认 5000） |
+| 借出 | 优先 `IDLE.poll()` 复用空闲连接；空闲为空且 `CREATED < MAX` 时新建；已达上限则 `poll(timeout)` 等待 | 借出前 `isValid(2)` 校验，失效连接丢弃并递减计数 |
+| 池满处理 | 等待超过 `timeoutMs` 抛 `SQLException` → 包装为 `BusinessException("数据库连接繁忙：...")` | 避免高并发下请求线程无限等待；`DbErrors` 与全局异常处理照旧生效 |
+| 归还 | 动态代理拦截 `Connection.close()`：回滚未提交事务 → 恢复 `autoCommit=true` → 放回 `IDLE` | DAO 的 try-with-resources 无需改动；重复 `close()` 幂等；归还后再使用代理会抛 `SQLException` |
+| 事务兼容 | `BookingService` / `SessionService` / `ReviewService` 在 `setAutoCommit(false)` 的事务连接上 `close()` 时自动回滚并复位 | 未提交事务不会被下一个借用者看到 |
+| 释放 | JVM 退出钩子调用 `Database.shutdown()` 关闭空闲连接；`createdCount()` / `idleCount()` / `maxPoolSize()` 供健康检查与排障 | 进程退出不泄漏数据库连接 |
+| 生产演进 | 保持 `Database.getConnection()` 门面不变，可替换为 Tomcat JNDI DataSource / HikariCP | 影响面集中在单个类 |
+
+一致性核对：`Database.java` 完整实现上述逻辑（配置、借出、归还、丢弃、代理、关闭钩子、计数方法）；`db.properties.example` 已列出连接池配置项；`DEPLOY.md` 第 6 节给出 `DB_POOL_MAX` / `DB_POOL_TIMEOUT_MS` 环境变量说明。
+
 ## 6. 扩展性分析
 
 考核要求回答“新增一类业务需改动多少处”。以“新增一类与房间同级的资源——**剧本主题（theme）管理**”为例，按现有分层需要改动：
@@ -253,7 +270,7 @@ JSP 视图（/WEB-INF/views，JSTL + EL，不直接访问）     JSON 接口（/
 
 - 单实例部署：登录限流计数在 JVM 内存，多实例时各实例独立；
 - 封面文件保存在部署目录 `/uploads/covers/`，重新部署会丢失；
-- 数据库连接使用 `DriverManager`，未接连接池；生产应改为 JNDI DataSource；
+- 连接池为自研轻量实现（`util/Database.java`，上限默认 10、无空闲连接收缩与 JMX 指标）；生产可保持门面不变替换为 JNDI DataSource / HikariCP；
 - 无后台调度器，场次状态由人工维护；
 - 无缓存/消息队列，热点场次下单依赖单行锁串行化；
 - 容器化文件配置完整但因开发机禁用 WSL 未实跑，正式路线为独立 Tomcat 9 实例。

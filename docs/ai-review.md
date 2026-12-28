@@ -34,6 +34,20 @@
 | 4 | `RoomDao.draft.java:39` | `rs.getString("roomName")` | `rs.getString("room_name")` | 列名与 DDL 不一致，运行期报 1054 Unknown column |
 | 5 | `RoomDao.draft.java:12-24` | 懒汉式单例 `getInstance()` | 无状态 DAO，每次 `new` | 单例非线程安全且无共享状态，没有必要 |
 
+### 3.1 最终实现与 AI 草稿逐点对照（RoomDao）
+
+最终采纳的代码版本：`src/main/java/com/example/scriptbooking/dao/RoomDao.java`（无状态 DAO，由 `AdminRoomAction` / `RoomService` 每次 `new`）；
+AI 草稿留档：`docs/ai-draft/RoomDao.draft.java`（不参与编译与部署，仅作审查证据）。两者差异逐点如下：
+
+| 维度 | AI 草稿（`RoomDao.draft.java`） | 最终实现（`dao/RoomDao.java`） | 采纳结论 |
+| --- | --- | --- | --- |
+| 类形态 | 懒汉式单例 `private static RoomDao instance` + `getInstance()` | 普通无状态类，无静态实例，直接 `new RoomDao()` | 改写（单例无共享状态、写法不安全） |
+| 连接获取 | 类内硬编码 `URL` / `USER` / `PASSWORD`，`DriverManager.getConnection(...)` | 统一 `Database.getConnection()`（连接池，配置走 `db.properties` / 环境变量） | 改写（口令不入库，连接可复用） |
+| SQL 执行 | `Statement` + 字符串拼接（`LIKE '%" + keyword + "%'`） | `PreparedStatement` 占位符，`CONCAT('%',?,'%')`，分页参数由 `bindFilter` 返回的下标续接 | 改写（防注入、可复用执行计划） |
+| 资源与异常 | 手工 `close()`，`catch (Exception) { printStackTrace(); }` | try-with-resources 自动归还连接 + `DbErrors.fail(...)` 转 `BusinessException` | 改写（不泄漏连接、不吞异常） |
+| 列名映射 | `rs.getString("roomName")` 等驼峰列名 | `map(ResultSet)` 按 `room_code`、`room_name`、`created_at` 等下划线列名取值 | 改写（与 `schema.sql` 一致） |
+| 方法覆盖 | 仅“分页查询 + 新增”两个方法 | `findPage`、`findById`、`findByName`、`findAll`、`codeExists`、`nameExists`、`insert`、`update`、`updateStatus` | 扩充（满足房间管理全流程与排期校验） |
+
 ## 四、运行验证
 
 | 用例 | 结果 |
