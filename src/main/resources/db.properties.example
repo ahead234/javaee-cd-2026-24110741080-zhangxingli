@@ -1,13 +1,16 @@
 # 复制为 db.properties 后填写本机口令；该文件已被 .gitignore 排除，不要提交。
-# 优先级：环境变量 > db.properties（或 -Dscriptbooking.config 外部文件）> db.pool.properties（随包默认）> 代码兜底
+# 优先级：环境变量 > db.properties（或 -Dscriptbooking.config 外部文件）> db.pool.properties（随包默认，唯一默认来源）
+#   代码中不再保留任何连接池 / 连接参数默认值，配置缺失或非法时启动即失败（快速失败）。
 #   数据库连接：DB_URL / DB_USERNAME / DB_PASSWORD / DB_DRIVER（对应 db.url / db.username / db.password / db.driver）
-#   连接池参数：DB_POOL_MAX / DB_POOL_TIMEOUT_MS（对应 db.pool.max / db.pool.timeoutMs）
+#   连接池参数：DB_POOL_MAX / DB_POOL_TIMEOUT_MS / DB_POOL_VALIDATE_TIMEOUT_SECONDS
+#                （对应 db.pool.max / db.pool.timeoutMs / db.pool.validateTimeoutSeconds）
 # 连接池默认值见 src/main/resources/db.pool.properties，下面的连接池配置项用于按环境覆盖。
 # 容器部署只需在 docker-compose.yml 里设置环境变量，无需此文件。
 db.url=jdbc:mysql://localhost:3306/script_booking?useUnicode=true&characterEncoding=UTF-8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
 db.username=root
 db.password=change_me
 db.driver=com.mysql.cj.jdbc.Driver
-# 连接池：最大物理连接数、借出等待超时（毫秒）
+# 连接池：最大物理连接数、借出等待超时（毫秒）、借出前 isValid 校验超时（秒）
 db.pool.max=10
 db.pool.timeoutMs=5000
+db.pool.validateTimeoutSeconds=2
