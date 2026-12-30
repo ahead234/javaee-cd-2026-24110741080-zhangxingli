@@ -284,14 +284,14 @@ VALUES
 | 看 AI 初稿与最终代码差异 | 打开 `docs/ai-draft/RoomDao.draft.java`、`BookingReschedule.draft.java` 与 `dao/RoomDao.java`、`service/BookingService.java` 对照 |
 | 看权限配置 | `src/main/resources/struts.xml` 拦截栈与各 `<action>` |
 | 看数据库约束 | `sql/schema.sql` 的 `active_user_session`、CHECK、索引 |
-| 现场跑单测 | `mvn -B clean test` → `Tests run: 20, Failures: 0` |
+| 现场跑单测 | `mvn -B clean test` → `Tests run: 24, Failures: 0` |
 | 现场验证部署 | `bash deploy/verify.sh <baseUrl>` → 结果: 全部通过 |
 | 看需求到实现的对应 | `docs/requirements.md` 第 10 节追踪矩阵、`docs/development-spec.md` 第 8 节 |
 | 看测试与缺陷 | `docs/test-report.md` 第 3、11、12 节 |
 
 ## 8. 答辩前检查清单
 
-- [ ] 执行 `mvn -B clean test`，确认 20 个单测全绿
+- [ ] 执行 `mvn -B clean test`，确认 24 个单测全绿
 - [ ] `sql/seed.sql` 已导入，演示场次已调整到未来（第 3.3 节 SQL 已执行），并执行 `check_booking_capacity.sql` 返回空集
 - [ ] 独立 Tomcat 9 实例启动，`verify.sh` 结果“全部通过”、退出码 0
 - [ ] 演练主流程 D1 ～ D8 一遍，确认每一步页面与数据库状态

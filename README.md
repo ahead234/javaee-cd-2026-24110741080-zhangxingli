@@ -8,6 +8,8 @@
 - 评审与整改台账：[docs/iteration-log.md](docs/iteration-log.md)（三次评审、中期检查、整改闭环率）
 - 答辩材料：[docs/defense.md](docs/defense.md)（陈述稿、演示脚本、AI 使用说明、质询准备）
 - 部署方式：[DEPLOY.md](DEPLOY.md)（从零可复现：独立 Tomcat 实例、端口与路径外置、健康检查）
+- 部署脚本清单：[deploy/README.md](deploy/README.md)（[backup-uploads.sh](deploy/backup-uploads.sh) / [backup-uploads.ps1](deploy/backup-uploads.ps1) 上传封面备份、[verify.sh](deploy/verify.sh) / [verify.ps1](deploy/verify.ps1) 部署验证、setenv 与 Tomcat 模板）
+- 演示截图：[docs/screenshots/README.md](docs/screenshots/README.md)（20 张真实运行页面截图：房间分页、预约改期、状态转换等，含环境与复现步骤）
 - 部署交接单：[docs/pair-deploy-handoff.md](docs/pair-deploy-handoff.md)
 - 已知限制：[docs/known-limitations.md](docs/known-limitations.md)
 
@@ -16,7 +18,7 @@
 本项目在开发过程中使用了 AI 编程助手（CodeBuddy 内置助手，模型 DeepSeek-V4.1-Flash）辅助编码，特此声明：
 
 - **使用范围**：生成样板代码（DAO 字段映射、JSP 表单骨架）、解释编译/运行报错、列举测试边界、SQL/DDL 草稿。版本与依赖选型、事务与并发控制、权限与归属校验、最终是否采纳由本人决定。
-- **使用流程**：每次先声明 Java EE 8 基线；AI 原始输出原样留档于 [`docs/ai-draft/`](docs/ai-draft/)（不参与编译）；逐行审查并修改后记入 [`docs/ai-review.md`](docs/ai-review.md)（AI 代码审查记录，其中 3.1 节为 `RoomDao` 最终实现与 AI 草稿的逐点对照）；最后经 `mvn test`、页面实测或数据库核对验证。
+- **使用流程**：每次先声明 Java EE 8 基线；AI 原始输出原样留档于 [`docs/ai-draft/`](docs/ai-draft/)（不参与编译）；逐行审查并修改后记入 [`docs/ai-review.md`](docs/ai-review.md)（AI 代码审查记录，其中 3.1 节为 `RoomDao`、3.2 节为 `BookingReschedule` 最终实现与 AI 草稿的逐点对照）；最后经 `mvn test`、页面实测或数据库核对验证。
 - **审查记录文件**：[`docs/ai-review.md`](docs/ai-review.md)（房间管理与预约改期两轮审查、基线冲突、人工修改与运行验证）、[`docs/ai-draft/RoomDao.draft.java`](docs/ai-draft/RoomDao.draft.java) / [`docs/ai-draft/rooms.draft.jsp`](docs/ai-draft/rooms.draft.jsp) / [`docs/ai-draft/BookingReschedule.draft.java`](docs/ai-draft/BookingReschedule.draft.java)（初稿留档），全量记录见 [`AI_LOG.md`](AI_LOG.md)。
 - **留痕记录**：共 15 条使用记录、8 项基线/设计冲突处置与人工修改对照表，详见 [`AI_LOG.md`](AI_LOG.md)。
 - **未采纳示例**：AI 曾建议改期“名额不用动”、生成 `jakarta.*` 包名与 JSTL 3.0 URI、用字符串拼接 SQL、改房间名时级联改写历史场次——均已拒绝并按记录修改。
@@ -29,7 +31,7 @@
 | 运行时 | JDK 8、Tomcat 9.0.x | Servlet 4.0 / JSP 2.3，`javax.servlet.*` |
 | Web 框架 | Struts 2.5.26 | 空扩展名约定（`action.extension=",action"`），拦截器做登录与 CSRF 校验 |
 | 视图 | JSP + JSTL + EL | 不使用脚本片段拼业务逻辑 |
-| 持久层 | JDBC + `PreparedStatement` + 内置轻量连接池 | 手写 DAO，事务边界在 Service 层；`util/Database` 自研连接池（默认上限 10、借用超时 5s，无第三方依赖） |
+| 持久层 | JDBC + `PreparedStatement` + 内置轻量连接池 | 手写 DAO，事务边界在 Service 层；`util/Database` 自研连接池，参数由 `src/main/resources/db.pool.properties` 提供（`db.pool.max=10`、`db.pool.timeoutMs=5000`），可按「环境变量 > `db.properties` / `-Dscriptbooking.config` > `db.pool.properties` > 代码兜底」覆盖，无第三方依赖 |
 | 数据库 | MySQL 8.0，`utf8mb4` | `booked_count` 与预约同事务更新 |
 | 口令 | BCrypt（cost 10） | 不存明文，不存可逆摘要 |
 | 构建 / 测试 | Maven 3.8+、JUnit 5 | `mvn clean package` 产出 `target/script-booking-system.war` |
@@ -82,9 +84,11 @@ mysql -uroot -p --default-character-set=utf8mb4 -e "source sql/check_booking_cap
 # 3. 配置数据库连接（仓库只有 example，真实口令不入库）
 cp src/main/resources/db.properties.example src/main/resources/db.properties
 #    或改用环境变量：DB_URL / DB_USERNAME / DB_PASSWORD
+#    连接池默认值已放在 src/main/resources/db.pool.properties（随 WAR 打包），需要调整时用
+#    环境变量 DB_POOL_MAX / DB_POOL_TIMEOUT_MS 或在 db.properties 中覆盖 db.pool.max / db.pool.timeoutMs
 
 # 4. 构建并测试
-mvn clean package          # 20 个单元测试随构建执行
+mvn clean package          # 24 个单元测试随构建执行
 
 # 5. 部署到 Tomcat 9
 cp target/script-booking-system.war $CATALINA_HOME/webapps/
@@ -114,8 +118,8 @@ javaee-cd-2026-24110741080-zhangxingli/
 ├── DEPLOY.md               部署手册：从零复现 + 故障分支
 ├── Dockerfile              容器镜像（备选路线）
 ├── docker-compose.yml      MySQL 8 + 应用，口令走 .env
-├── deploy/                 端口模板、setenv 模板、上下文描述符模板、验证脚本、上传封面备份脚本
-├── docs/                   需求、架构、数据库、接口、测试、评审台账、答辩材料、AI 审查留痕、交接单
+├── deploy/                 端口模板、setenv 模板、上下文描述符模板、验证脚本、上传封面备份脚本（清单见 deploy/README.md）
+├── docs/                   需求、架构、数据库、接口、测试、评审台账、答辩材料、AI 审查留痕、交接单、演示截图（screenshots/）
 ├── sql/                    建库建表、演示数据、增量升级脚本
 └── src/
     ├── main/java/com/example/scriptbooking/
@@ -126,7 +130,7 @@ javaee-cd-2026-24110741080-zhangxingli/
     │   ├── interceptor/    登录、角色、CSRF 校验
     │   ├── model/ util/    实体与工具（校验、分页、限流、连接）
     │   └── web/            HealthServlet（/health）
-    ├── main/resources/     struts.xml、db.properties(.example)
+    ├── main/resources/     struts.xml、db.properties(.example)、db.pool.properties（连接池默认值）
     ├── main/webapp/        JSP 视图、静态资源、WEB-INF/web.xml
     └── test/java/          JUnit 5 单元测试
 ```
@@ -148,16 +152,17 @@ javaee-cd-2026-24110741080-zhangxingli/
 
 | 项 | 现状 |
 | --- | --- |
-| 单元测试 | 20 个 / 4 个测试类（校验规则、注册校验、登录限流、回跳白名单），`mvn test` 全绿 |
+| 单元测试 | 24 个 / 5 个测试类（校验规则、注册校验、登录限流、回跳白名单、分页边界 `PageTest`），`mvn test` 全绿 |
 | 健康检查 | `/health` 进程 + 数据库双条件，任一项异常返回 503 |
 | 部署验证 | `deploy/verify.sh` / `verify.ps1` 五项检查，失败退出码 1 |
 | 基线合规 | 源码与配置中无 Tomcat 10+ 依赖、无新命名空间包名 |
-| 版本控制 | 仅 `main` 分支：首次提交 34 次（`script-kill` 27 次，2026-11-03 ～ 12-01；按考核大纲补齐 7 次文档提交，标签 `v1.0`）+ 第一次平台评语整改 8 个提交经 `fix/review-round1` 分支、PR #2 合入（标签 `v1.1`）；提交按 `feat/fix/docs/chore/test/refactor` 前缀分类 |
+| 版本控制 | 仅 `main` 分支：首次提交 34 次（`script-kill` 27 次，2026-11-03 ～ 12-01；按考核大纲补齐 7 次文档提交，标签 `v1.0`）+ 第一次平台评语整改 8 个提交经 `fix/review-round1` 分支、PR #2 合入（标签 `v1.1`）+ 第二次平台评语整改 15 个提交经 `fix/review-round2` 分支、PR #3 合入（标签 `v1.2`）；提交按 `feat/fix/docs/chore/test/refactor` 前缀分类 |
 
 ## 仓库过程说明
 
 - **提交粒度与分布**：功能、修复、重构、文档类提交分开。`script-kill` 阶段 2026-11-03 ～ 2026-12-01 共 27 次提交（11-03 项目骨架、11-25/26 房间与改期、11-28 ～ 12-01 部署加固与交付自查），按周推进；补齐课程设计文档 7 次提交（需求、AI 日志、架构/库表/接口、测试报告、整改台账、答辩材料、README）。早期“README 建立后删除重建”的两次操作保留历史不重写。
 - **分支使用**：首次提交时无修订分支，`v1.0`（`1dffe3e`）为首次提交基线；收到第一次平台评语后按约定开修订分支 `fix/review-round1`，整改按模块拆为 8 个提交（代码 1 + 文档 7），经 PR #2 合入 `main` 并打标签 `v1.1`，合并后删除分支，逐条闭环记录见 [docs/iteration-log.md](docs/iteration-log.md) 第 8 节。
+- **第二轮整改分支与提交拆分**：第二次平台评语基于 `38a93d7`（`v1.1`），在 `fix/review-round2` 分支完成 15 个提交并经 PR #3 合入，打标签 `v1.2`。功能与缺陷修复分开提交——`feat(房间模块): 房间列表支持每页条数切换并保持筛选条件`、`fix(房间模块): 修复分页越界时列表为空且页码错乱`，测试单独 `test(分页): 新增 Page 分页边界单元测试`，连接池配置外置单独 `feat(数据访问): 连接池参数改由 db.pool.properties 配置文件管理`；其余 11 个 `docs(...)` 提交按 AI / 架构 / 部署 / 数据库 / 答辩 / 测试 / 迭代 / 需求 / 演示 / 文档同步分开，不混入代码提交。逐条闭环记录见 [docs/iteration-log.md](docs/iteration-log.md) 第 9 节。
 - **AI 留痕与实际提交对应**：`AI_LOG.md` 第 2 节每条均标注证据文件；`docs/ai-review.md` 对应提交 `c9c2eb8`（房间 AI 审查）、`2b2e1d2`（改期 AI 审查），最终实现见 `e434719`、`f19e052`。
 - **未纳入的文件**：原仓库中的课程实验报告（`javaEE实验报告/`）与课程设计无关，未推送到本仓库；本仓库只保留课程设计所需的文档、数据库脚本与源代码。
 
@@ -169,14 +174,17 @@ javaee-cd-2026-24110741080-zhangxingli/
 | [docs/development-spec.md](docs/development-spec.md) | 架构设计说明书：分层与模块、技术选型取舍（12 项）、关键设计、扩展性分析、非功能对应、与代码一致性核对 |
 | [docs/database-design.md](docs/database-design.md) | 数据库设计说明书：9 张表逐字段、范式与反范式取舍、索引与查询匹配、容量估算、升级脚本 |
 | [docs/routes.md](docs/routes.md) | 接口清单与权限：43 条接口条目、参数、权限栈、响应、异常与 JSON 字段 |
-| [docs/test-report.md](docs/test-report.md) | 测试报告：20 个单测明细、构建与基线、部署与配对验证、功能/异常/权限/一致性用例、缺陷与未执行项 |
-| [docs/iteration-log.md](docs/iteration-log.md) | 文档评审与整改台账：三次评审、中期检查、闭环率与遗留项 |
-| [docs/defense.md](docs/defense.md) | 答辩材料：3 分钟陈述稿、2 分 20 秒演示脚本、AI 使用说明、质询准备与检查清单 |
+| [docs/test-report.md](docs/test-report.md) | 测试报告 V2.1：24 个单测明细（含 `PageTest`）、构建与基线、部署与配对验证、功能/异常/权限/一致性用例（TC-F-13 房间分页交互、TC-DAT-06 余位对账实测）、缺陷 BUG-01～BUG-11 与未执行项 |
+| [docs/iteration-log.md](docs/iteration-log.md) | 文档评审与整改台账：三次评审、中期检查、闭环率与遗留项；5.3 节功能点—截图对照、5.4 节分页前端交互用例 PG-01～PG-08、第 9 节第二轮评语整改 P2-01～P2-13 |
+| [docs/defense.md](docs/defense.md) | 答辩材料：3 分钟陈述稿、2 分 20 秒演示脚本、4.1 节改期/状态转换真实截图证据、4.2 节状态机与改期用例（ST-01～ST-10、RS-01～RS-10）、AI 使用说明、质询准备与检查清单 |
 | [AI_LOG.md](AI_LOG.md) | AI 使用日志：工具与流程、15 条使用记录、8 项冲突处置、人工修改与部署建议 |
-| [docs/ai-review.md](docs/ai-review.md) | AI 代码审查记录：初稿索引、基线冲突、人工修改与运行验证，含 `RoomDao` 最终实现对照（3.1 节） |
+| [docs/ai-review.md](docs/ai-review.md) | AI 代码审查记录：顶部审查记录总览、初稿索引、基线冲突、人工修改与运行验证，含 `RoomDao`（3.1 节）与 `BookingReschedule`（3.2 节）最终实现对照 |
 | [docs/final-audit.md](docs/final-audit.md) | 交付前审查记录与逐项证据 |
 | [docs/pair-deploy-handoff.md](docs/pair-deploy-handoff.md) | 配对部署交接单与回执要素 |
-| [DEPLOY.md](DEPLOY.md) | 部署手册：环境、初始化、独立实例、配置外置、验证、上传封面自动备份与恢复（5.2）、故障分支、附录 |
+| [DEPLOY.md](DEPLOY.md) | 部署手册：环境、初始化、独立实例、配置外置（第 6 节含 `db.pool.properties` 来源与覆盖顺序）、验证、上传封面自动备份与恢复（5.2）、故障分支、附录 |
+| [deploy/README.md](deploy/README.md) | 部署脚本与模板索引：备份/验证脚本参数、cron 与 Windows 任务计划示例、setenv 与 Tomcat 模板 |
+| [docs/screenshots/README.md](docs/screenshots/README.md) | 20 张真实运行页面截图（登录、报表、房间分页、改期、状态转换、健康检查）及截图环境与复现步骤 |
+| [sql/demo-screenshot-data.sql](sql/demo-screenshot-data.sql) | 截图/演示用数据补充脚本：追加 7 间房（共 12 间）、平移 OPEN 场次到未来、追加改期目标场次 |
 | [docs/known-limitations.md](docs/known-limitations.md) | 已知限制（上传目录、单实例、内存限流、容器未实跑等 12 条） |
 | [docs/register-test-cases.md](docs/register-test-cases.md) | 注册页面交互测试用例清单（R-01 ～ R-19） |
 

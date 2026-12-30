@@ -41,6 +41,8 @@
 | `15-booking-checked-in.png` | `staff` 登录，对 `BK202610300001`（id=3）点「登记到店」 | 状态 `CONFIRMED → CHECKED_IN`，提示“预约状态已更新”，操作日志 `BOOKING_STATUS_CHECKED_IN` |
 | `16-booking-complete-rejected.png` | 继续对 id=3 点「标记完成」（场次尚未结束） | 状态转换被拒：跳回列表并提示“场次结束前不能标记完成”，状态仍为 `CHECKED_IN` |
 
+> 说明：`04c-rooms-page-out-of-range.png` 与 `04-rooms-page2.png` 的页面画面逐像素一致（MD5 相同），这正是修复后的预期结果——`page=99` 被 `Page.clampPage` 收敛到第 2 页，所以与直接访问 `?page=2` 渲染结果相同；两者差异仅在请求 URL，可用 `?page=99` 直接复核。同理，`04d-rooms-keyword-page2.png` 的关键词回显为“房”。
+
 ## 3. 复现步骤
 
 ```bash

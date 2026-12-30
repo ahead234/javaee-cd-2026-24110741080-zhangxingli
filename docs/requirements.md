@@ -227,7 +227,7 @@ V1.0 面向单门店，包含前台（浏览、注册登录、预约、改期、
 | NFR-04 | 兼容性 | Java EE 8 基线 | JDK 8 编译目标；`javax.*` 命名空间；Tomcat 9；源码与配置中无 `jakarta.*`、无 Tomcat 10+、无 Spring Boot |
 | NFR-05 | 可用性 | 页面可用、提示明确；错误不泄露内部细节 | 统一业务异常提示并回显表单；错误页不输出堆栈、SQL、服务器路径；响应式布局；不依赖外部 CDN，离线可演示 |
 | NFR-06 | 可部署性 | 独立实例可复现部署，关键配置外置 | `DEPLOY.md` 从零步骤、`deploy/` 模板与 `verify.sh`/`verify.ps1` 五项验证、端口/上下文/数据库口令外置、`/health` 探活 |
-| NFR-07 | 可测试性 | 关键规则有自动化单测 | JUnit 5 共 4 个测试类 20 个用例（校验规则、注册校验、登录限流、回跳白名单），`mvn test` 全绿 |
+| NFR-07 | 可测试性 | 关键规则有自动化单测 | JUnit 5 共 5 个测试类 24 个用例（校验规则、注册校验、登录限流、回跳白名单、分页边界 `PageTest`），`mvn test` 全绿 |
 | NFR-08 | 可维护性 | 分层清晰、日志可追溯 | Action → Service → DAO 分层；关键写操作同事务写 `sys_operation_log`；访问日志过滤器记录请求方法、路径、状态码、耗时 |
 | NFR-09 | 时间一致性 | 时区统一 | 应用与 JDBC URL 默认 `Asia/Shanghai` |
 | NFR-10 | 数据初始化 | 可重复初始化与增量升级 | `sql/schema.sql`、`sql/seed.sql` 与 `upgrade-*.sql` 增量脚本 |
