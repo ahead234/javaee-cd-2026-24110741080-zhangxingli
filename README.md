@@ -9,7 +9,7 @@
 - 答辩材料：[docs/defense.md](docs/defense.md)（陈述稿、演示脚本、AI 使用说明、质询准备）
 - 部署方式：[DEPLOY.md](DEPLOY.md)（从零可复现：独立 Tomcat 实例、端口与路径外置、健康检查）
 - 部署脚本清单：[deploy/README.md](deploy/README.md)（[backup-uploads.sh](deploy/backup-uploads.sh) / [backup-uploads.ps1](deploy/backup-uploads.ps1) 上传封面备份、[verify.sh](deploy/verify.sh) / [verify.ps1](deploy/verify.ps1) 部署验证、setenv 与 Tomcat 模板）
-- 演示截图：[docs/screenshots/README.md](docs/screenshots/README.md)（20 张真实运行页面截图：房间分页、预约改期、状态转换等，含环境与复现步骤）
+- 演示截图：[docs/screenshots/README.md](docs/screenshots/README.md)（21 张真实运行页面截图：房间分页、预约改期连续操作含选中目标场次、状态转换等，含环境与复现步骤）
 - 部署交接单：[docs/pair-deploy-handoff.md](docs/pair-deploy-handoff.md)
 - 已知限制：[docs/known-limitations.md](docs/known-limitations.md)
 
@@ -31,7 +31,7 @@
 | 运行时 | JDK 8、Tomcat 9.0.x | Servlet 4.0 / JSP 2.3，`javax.servlet.*` |
 | Web 框架 | Struts 2.5.26 | 空扩展名约定（`action.extension=",action"`），拦截器做登录与 CSRF 校验 |
 | 视图 | JSP + JSTL + EL | 不使用脚本片段拼业务逻辑 |
-| 持久层 | JDBC + `PreparedStatement` + 内置轻量连接池 | 手写 DAO，事务边界在 Service 层；`util/Database` 自研连接池，参数由 `src/main/resources/db.pool.properties` 提供（`db.pool.max=10`、`db.pool.timeoutMs=5000`），可按「环境变量 > `db.properties` / `-Dscriptbooking.config` > `db.pool.properties` > 代码兜底」覆盖，无第三方依赖 |
+| 持久层 | JDBC + `PreparedStatement` + 内置轻量连接池 | 手写 DAO，事务边界在 Service 层；`util/Database` 自研连接池，**代码中不保留任何连接池/连接参数默认值**，池参数 `db.pool.max` / `db.pool.timeoutMs` / `db.pool.validateTimeoutSeconds` 与连接参数唯一来自 `src/main/resources/db.pool.properties`（可用 `db.properties` 或 `DB_POOL_MAX` 等环境变量覆盖，缺项/非法值启动即快速失败），无第三方依赖 |
 | 数据库 | MySQL 8.0，`utf8mb4` | `booked_count` 与预约同事务更新 |
 | 口令 | BCrypt（cost 10） | 不存明文，不存可逆摘要 |
 | 构建 / 测试 | Maven 3.8+、JUnit 5 | `mvn clean package` 产出 `target/script-booking-system.war` |
@@ -84,8 +84,9 @@ mysql -uroot -p --default-character-set=utf8mb4 -e "source sql/check_booking_cap
 # 3. 配置数据库连接（仓库只有 example，真实口令不入库）
 cp src/main/resources/db.properties.example src/main/resources/db.properties
 #    或改用环境变量：DB_URL / DB_USERNAME / DB_PASSWORD
-#    连接池默认值已放在 src/main/resources/db.pool.properties（随 WAR 打包），需要调整时用
-#    环境变量 DB_POOL_MAX / DB_POOL_TIMEOUT_MS 或在 db.properties 中覆盖 db.pool.max / db.pool.timeoutMs
+#    连接池与连接参数默认值全部在 src/main/resources/db.pool.properties（随 WAR 打包，代码无默认值），
+#    需要调整时用环境变量 DB_POOL_MAX / DB_POOL_TIMEOUT_MS / DB_POOL_VALIDATE_TIMEOUT_SECONDS
+#    或在 db.properties 中覆盖 db.pool.max / db.pool.timeoutMs / db.pool.validateTimeoutSeconds
 
 # 4. 构建并测试
 mvn clean package          # 24 个单元测试随构建执行
@@ -156,13 +157,14 @@ javaee-cd-2026-24110741080-zhangxingli/
 | 健康检查 | `/health` 进程 + 数据库双条件，任一项异常返回 503 |
 | 部署验证 | `deploy/verify.sh` / `verify.ps1` 五项检查，失败退出码 1 |
 | 基线合规 | 源码与配置中无 Tomcat 10+ 依赖、无新命名空间包名 |
-| 版本控制 | 仅 `main` 分支：首次提交 34 次（`script-kill` 27 次，2026-11-03 ～ 12-01；按考核大纲补齐 7 次文档提交，标签 `v1.0`）+ 第一次平台评语整改 8 个提交经 `fix/review-round1` 分支、PR #2 合入（标签 `v1.1`）+ 第二次平台评语整改 15 个提交经 `fix/review-round2` 分支、PR #3 合入（标签 `v1.2`）；提交按 `feat/fix/docs/chore/test/refactor` 前缀分类 |
+| 版本控制 | 仅 `main` 分支：首次提交 34 次（`script-kill` 27 次，2026-11-03 ～ 12-01；按考核大纲补齐 7 次文档提交，标签 `v1.0`）+ 第一次平台评语整改 8 个提交经 `fix/review-round1` 分支、PR #2 合入（标签 `v1.1`）+ 第二次平台评语整改 15 个提交经 `fix/review-round2` 分支、PR #3 合入（标签 `v1.2`）+ 第三次平台评语整改经 `fix/review-round3` 分支、PR #4 合入（标签 `v1.3`）；提交按 `feat/fix/docs/chore/test/refactor` 前缀分类 |
 
 ## 仓库过程说明
 
 - **提交粒度与分布**：功能、修复、重构、文档类提交分开。`script-kill` 阶段 2026-11-03 ～ 2026-12-01 共 27 次提交（11-03 项目骨架、11-25/26 房间与改期、11-28 ～ 12-01 部署加固与交付自查），按周推进；补齐课程设计文档 7 次提交（需求、AI 日志、架构/库表/接口、测试报告、整改台账、答辩材料、README）。早期“README 建立后删除重建”的两次操作保留历史不重写。
 - **分支使用**：首次提交时无修订分支，`v1.0`（`1dffe3e`）为首次提交基线；收到第一次平台评语后按约定开修订分支 `fix/review-round1`，整改按模块拆为 8 个提交（代码 1 + 文档 7），经 PR #2 合入 `main` 并打标签 `v1.1`，合并后删除分支，逐条闭环记录见 [docs/iteration-log.md](docs/iteration-log.md) 第 8 节。
 - **第二轮整改分支与提交拆分**：第二次平台评语基于 `38a93d7`（`v1.1`），在 `fix/review-round2` 分支完成 15 个提交并经 PR #3 合入，打标签 `v1.2`。功能与缺陷修复分开提交——`feat(房间模块): 房间列表支持每页条数切换并保持筛选条件`、`fix(房间模块): 修复分页越界时列表为空且页码错乱`，测试单独 `test(分页): 新增 Page 分页边界单元测试`，连接池配置外置单独 `feat(数据访问): 连接池参数改由 db.pool.properties 配置文件管理`；其余 11 个 `docs(...)` 提交按 AI / 架构 / 部署 / 数据库 / 答辩 / 测试 / 迭代 / 需求 / 演示 / 文档同步分开，不混入代码提交。逐条闭环记录见 [docs/iteration-log.md](docs/iteration-log.md) 第 9 节。
+- **第三轮整改分支与提交拆分**：第三次平台评语基于 `fc39ea7`（`v1.2`），在 `fix/review-round3` 分支提交并经 PR #4 合入，打标签 `v1.3`。功能（`feat`）、缺陷修复（`fix`）、文档（`docs`）分开提交：`feat(数据访问): 连接池与连接参数全部外置到 db.pool.properties 并快速失败`、`fix(分页): 修复非法 page/pageSize 参数触发 500 并统一回显归一值`、`feat(部署): 备份脚本收紧备份目录与备份包权限`，其余 `docs(...)` 按 AI / 架构 / 部署 / 数据库 / 答辩 / 测试 / 演示 / 迭代 / 需求 / 接口 / 文档同步分别提交，不混入代码提交。逐条闭环记录见 [docs/iteration-log.md](docs/iteration-log.md) 第 10 节。
 - **AI 留痕与实际提交对应**：`AI_LOG.md` 第 2 节每条均标注证据文件；`docs/ai-review.md` 对应提交 `c9c2eb8`（房间 AI 审查）、`2b2e1d2`（改期 AI 审查），最终实现见 `e434719`、`f19e052`。
 - **未纳入的文件**：原仓库中的课程实验报告（`javaEE实验报告/`）与课程设计无关，未推送到本仓库；本仓库只保留课程设计所需的文档、数据库脚本与源代码。
 
@@ -174,18 +176,18 @@ javaee-cd-2026-24110741080-zhangxingli/
 | [docs/development-spec.md](docs/development-spec.md) | 架构设计说明书：分层与模块、技术选型取舍（12 项）、关键设计、扩展性分析、非功能对应、与代码一致性核对 |
 | [docs/database-design.md](docs/database-design.md) | 数据库设计说明书：9 张表逐字段、范式与反范式取舍、索引与查询匹配、容量估算、升级脚本 |
 | [docs/routes.md](docs/routes.md) | 接口清单与权限：43 条接口条目、参数、权限栈、响应、异常与 JSON 字段 |
-| [docs/test-report.md](docs/test-report.md) | 测试报告 V2.1：24 个单测明细（含 `PageTest`）、构建与基线、部署与配对验证、功能/异常/权限/一致性用例（TC-F-13 房间分页交互、TC-DAT-06 余位对账实测）、缺陷 BUG-01～BUG-11 与未执行项 |
-| [docs/iteration-log.md](docs/iteration-log.md) | 文档评审与整改台账：三次评审、中期检查、闭环率与遗留项；5.3 节功能点—截图对照、5.4 节分页前端交互用例 PG-01～PG-08、第 9 节第二轮评语整改 P2-01～P2-13 |
-| [docs/defense.md](docs/defense.md) | 答辩材料：3 分钟陈述稿、2 分 20 秒演示脚本、4.1 节改期/状态转换真实截图证据、4.2 节状态机与改期用例（ST-01～ST-10、RS-01～RS-10）、AI 使用说明、质询准备与检查清单 |
-| [AI_LOG.md](AI_LOG.md) | AI 使用日志：工具与流程、15 条使用记录、8 项冲突处置、人工修改与部署建议 |
-| [docs/ai-review.md](docs/ai-review.md) | AI 代码审查记录：顶部审查记录总览、初稿索引、基线冲突、人工修改与运行验证，含 `RoomDao`（3.1 节）与 `BookingReschedule`（3.2 节）最终实现对照 |
-| [docs/final-audit.md](docs/final-audit.md) | 交付前审查记录与逐项证据 |
+| [docs/test-report.md](docs/test-report.md) | 测试报告 V2.2：24 个单测明细（含 `PageTest`）、构建与基线、部署与配对验证、功能/异常/权限/一致性用例（TC-F-13 房间分页交互含非法参数、TC-F-14 改期边界 RS-11～RS-16、TC-DAT-06 余位对账实测）、缺陷 BUG-01～BUG-12 与未执行项 |
+| [docs/iteration-log.md](docs/iteration-log.md) | 文档评审与整改台账：三次评审、中期检查、闭环率与遗留项；5.3 节功能点—截图对照、5.4 节分页前端交互用例 PG-01～PG-08 与第三轮补测、5.5 节改期边界实测 RS-11～RS-16、第 9 节第二轮评语整改 P2-01～P2-13、第 10 节第三轮评语整改 P3-01～P3-14 |
+| [docs/defense.md](docs/defense.md) | 答辩材料：3 分钟陈述稿、2 分 20 秒演示脚本、4.1 节改期/状态转换真实截图证据（含选中目标场次 `08b`）、4.2 节状态机与改期用例（ST-01～ST-10、RS-01～RS-16）、4.3 节房间分页用例 PG-01～PG-08、6.4 节调用链专项（分页 GET 与表单 POST）、AI 使用说明、质询准备与检查清单 |
+| [AI_LOG.md](AI_LOG.md) | AI 使用日志：工具与流程、15 条使用记录（含实验五 `BookingReschedule` 改期实现与草稿对照）、8 项冲突处置、人工修改与部署建议 |
+| [docs/ai-review.md](docs/ai-review.md) | AI 代码审查记录：顶部审查记录总览与文件状态核查说明、初稿索引、基线冲突、人工修改与运行验证，含 `RoomDao`（3.1 节）与 `BookingReschedule`（3.2 节）最终实现对照 |
+| [docs/final-audit.md](docs/final-audit.md) | 交付前审查记录与逐项证据；第 7 节为第三轮评语整改补记（连接池零默认值、BUG-12、21 张截图） |
 | [docs/pair-deploy-handoff.md](docs/pair-deploy-handoff.md) | 配对部署交接单与回执要素 |
-| [DEPLOY.md](DEPLOY.md) | 部署手册：环境、初始化、独立实例、配置外置（第 6 节含 `db.pool.properties` 来源与覆盖顺序）、验证、上传封面自动备份与恢复（5.2）、故障分支、附录 |
-| [deploy/README.md](deploy/README.md) | 部署脚本与模板索引：备份/验证脚本参数、cron 与 Windows 任务计划示例、setenv 与 Tomcat 模板 |
-| [docs/screenshots/README.md](docs/screenshots/README.md) | 20 张真实运行页面截图（登录、报表、房间分页、改期、状态转换、健康检查）及截图环境与复现步骤 |
+| [DEPLOY.md](DEPLOY.md) | 部署手册：环境、初始化、独立实例、配置外置（第 6 节含 `db.pool.properties` 为唯一默认来源与覆盖顺序）、验证、上传封面自动备份与恢复（5.2）、故障分支、附录 |
+| [deploy/README.md](deploy/README.md) | 部署脚本与模板索引：备份/验证脚本参数、cron 与 Windows 任务计划示例、**第 4 节备份文件权限管控（600 / 700 / icacls）**、setenv 与 Tomcat 模板 |
+| [docs/screenshots/README.md](docs/screenshots/README.md) | 21 张真实运行页面截图（登录、报表、房间分页、改期连续操作含 `08b` 选中目标场次、状态转换、健康检查）及截图环境与复现步骤 |
 | [sql/demo-screenshot-data.sql](sql/demo-screenshot-data.sql) | 截图/演示用数据补充脚本：追加 7 间房（共 12 间）、平移 OPEN 场次到未来、追加改期目标场次 |
-| [docs/known-limitations.md](docs/known-limitations.md) | 已知限制（上传目录、单实例、内存限流、容器未实跑等 12 条） |
+| [docs/known-limitations.md](docs/known-limitations.md) | 已知限制（上传目录、单实例、内存限流、容器未实跑、预约余位并发校验边界等 13 条） |
 | [docs/register-test-cases.md](docs/register-test-cases.md) | 注册页面交互测试用例清单（R-01 ～ R-19） |
 
 ## 已知限制
@@ -193,4 +195,5 @@ javaee-cd-2026-24110741080-zhangxingli/
 - 上传封面存放在部署目录，重新部署会丢失（规避方式见 DEPLOY.md 5.1）。
 - 登录限流计数在 JVM 内存中，多实例部署时按实例独立。
 - 未实现邮件 / 短信通知与在线支付，评价不含图片。
+- 预约余位校验依赖数据库行锁 + 条件更新 + `CHECK` 约束，未做双会话并发压测，后续优化方案见 `docs/known-limitations.md` 第 13 条。
 - 演示账号口令为弱口令，仅限教学环境。
