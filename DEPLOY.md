@@ -210,15 +210,22 @@ Expand-Archive -Path D:\deploy\backup\uploads-<时间戳>.zip `
 
 ## 6. 数据库连接与外部配置
 
-`util/Database` 按 **环境变量 > `db.properties` > 代码默认值** 的顺序取参数：
+`util/Database` 按 **环境变量 > `db.properties`（或 `-Dscriptbooking.config` 外部文件）> `db.pool.properties` > 代码兜底** 的顺序取参数：
 
 | 环境变量 | 覆盖的键 | 说明 |
 | --- | --- | --- |
 | `DB_URL` | `db.url` | JDBC 连接串 |
 | `DB_USERNAME` | `db.username` | 数据库账号 |
 | `DB_PASSWORD` | `db.password` | 数据库口令 |
-| `DB_POOL_MAX` | `db.pool.max` | 连接池最大物理连接数，默认 `10` |
-| `DB_POOL_TIMEOUT_MS` | `db.pool.timeoutMs` | 连接池借出等待超时（毫秒），默认 `5000` |
+| `DB_POOL_MAX` | `db.pool.max` | 连接池最大物理连接数；默认值来自 `db.pool.properties`（`10`） |
+| `DB_POOL_TIMEOUT_MS` | `db.pool.timeoutMs` | 连接池借出等待超时（毫秒）；默认值来自 `db.pool.properties`（`5000`） |
+
+连接池默认值不再写死在代码里：`src/main/resources/db.pool.properties` 随 WAR 打包到 `WEB-INF/classes/db.pool.properties`，
+内容只有两行（`db.pool.max=10`、`db.pool.timeoutMs=5000`）。部署后要调整池大小，任选其一：
+
+1. 在 `setenv.bat` / `setenv.sh` 里设 `DB_POOL_MAX`、`DB_POOL_TIMEOUT_MS`（优先级最高，推荐）；
+2. 改部署目录 `webapps/script-booking-system/WEB-INF/classes/db.pool.properties`（随 WAR 重部署会被覆盖）；
+3. 写进外部 `db.properties`（`-Dscriptbooking.config` 指向的文件），与数据库口令放在一起管理。
 
 `util/Database` 内置轻量连接池（无第三方依赖）：优先复用空闲连接，借出前 `isValid(2s)` 校验，归还时回滚未提交事务并恢复 `autoCommit`，JVM 退出时关闭空闲连接；连接池满且等待超时会抛出“数据库连接繁忙”提示，而不是让请求线程无限等待。
 
@@ -226,10 +233,11 @@ Expand-Archive -Path D:\deploy\backup\uploads-<时间戳>.zip `
 
 ```bat
 set "DB_PASSWORD=你的数据库口令"
+set "DB_POOL_MAX=20"
 ```
 
 本机演示直接使用 `src/main/resources/db.properties` 中的本地配置（该文件已被 `.gitignore` 排除，
-仓库里只有 `db.properties.example`）。
+仓库里只有 `db.properties.example`）；`db.pool.properties` 不含任何敏感信息，已入库。
 
 ### 6.1 所有可外置项（实验七加固）
 
@@ -239,6 +247,7 @@ set "DB_PASSWORD=你的数据库口令"
 | HTTP / shutdown / HTTPS 端口 | `bin\setenv.bat` | `HTTP_PORT` 等 + `server.xml.template` 占位符 | 8080 / 8005 / 8443 |
 | 上下文路径 | `conf\Catalina\localhost\<名字>.xml` | 文件名即路径：`ROOT.xml` → `/`，`sk.xml` → `/sk` | WAR 文件名 |
 | 数据库地址/账号/口令 | `bin\setenv.bat` 或外部 `db.properties` | `DB_URL` / `DB_USERNAME` / `DB_PASSWORD` | 见代码默认值 |
+| 连接池上限 / 借出超时 | `bin\setenv.bat`、外部 `db.properties` 或 `WEB-INF/classes/db.pool.properties` | `DB_POOL_MAX` / `DB_POOL_TIMEOUT_MS`（键 `db.pool.max` / `db.pool.timeoutMs`） | 10 / 5000（来自 `db.pool.properties`） |
 | 容器部署口令 | 仓库根目录 `.env` | `MYSQL_ROOT_PASSWORD`、`WEB_PORT`，模板见 `.env.example` | 无，缺值 compose 报错 |
 
 上下文路径外置的做法（部署到根路径）：

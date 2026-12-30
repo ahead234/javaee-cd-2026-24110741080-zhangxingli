@@ -81,6 +81,7 @@ CREATE TABLE room (
   updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   CONSTRAINT uk_room_code UNIQUE (room_code),
   CONSTRAINT uk_room_name UNIQUE (room_name),
+  -- 房间容量约束：2 ~ 30 人（数据库层兜底；应用层 RoomService#validate 同步校验并提示“房间容量必须在2到30之间”）
   CONSTRAINT ck_room_capacity CHECK (capacity BETWEEN 2 AND 30)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 

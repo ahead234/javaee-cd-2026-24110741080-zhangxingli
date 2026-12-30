@@ -57,3 +57,14 @@
   部署后 `deploy/verify.sh` 五项检查全过、退出码 0。README「配对部署验证」第三行由“待回执”改为“已完成”，
   第 3 节“搭档回执”一条随之关闭。
 - 本节为事后补记，前四节保持 2026-11-30 审查时的原样，不改写当时的判定。
+
+## 6. 后续更新（2026-12-30）
+
+本节为第二次平台评语整改后的补记，前五节保持 2026-11-30 / 2026-12-01 审查时的原样，不改写当时的判定。
+
+- **单元测试**：新增 `util.PageTest` 4 个分页边界用例，`JAVA_HOME=<JDK 8> mvn -B clean package` → `Tests run: 24, Failures: 0, Errors: 0, Skipped: 0`（第 1 节检查项 8 的 20 为当时快照）。
+- **分页缺陷修复**：`util.Page.clampPage` 收敛越界页码，7 个列表 DAO 以有效页码计算 `OFFSET` 并返回真实页码；房间列表支持每页 10/20/50 切换，页面实测 PG-01～PG-08 通过（`docs/iteration-log.md` 5.4 节）。
+- **配置外置**：连接池默认值从代码常量迁到 `src/main/resources/db.pool.properties`（随 WAR 打包到 `WEB-INF/classes/`），`util/Database` 按「环境变量 > `db.properties` / `-Dscriptbooking.config` > `db.pool.properties` > 代码兜底」读取。
+- **真实截图**：新增 `docs/screenshots/` 20 张实际运行页面截图与 `README.md` 复现说明；`docs/defense.md` 4.1 节内嵌改期与状态转换证据。
+- **构建与运行**：`mvn -B clean package` 通过，WAR 约 17 MB 且包含 `WEB-INF/classes/db.pool.properties`；独立 Tomcat 9.0.122 实例（端口 18080）+ 演示库 `script_booking_ui` 下 `/health` 返回 `status=UP`、`database.status=UP`；`sql/check_booking_capacity.sql` 返回空集。
+- **提交**：第二轮整改 15 个提交经 `fix/review-round2` 分支、PR #3 合入 `main`，标签 `v1.2`。

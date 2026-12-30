@@ -44,12 +44,13 @@ public class OperationLogDao {
                 bind(statement, term);
                 try (ResultSet rs = statement.executeQuery()) { rs.next(); total = rs.getLong(1); }
             }
+            int currentPage = Page.clampPage(page, pageSize, total);
             java.util.List<OperationLog> logs = new java.util.ArrayList<>();
             try (PreparedStatement statement = connection.prepareStatement(query)) {
-                bind(statement, term); statement.setInt(5, pageSize); statement.setInt(6, (page - 1) * pageSize);
+                bind(statement, term); statement.setInt(5, pageSize); statement.setInt(6, (currentPage - 1) * pageSize);
                 try (ResultSet rs = statement.executeQuery()) { while (rs.next()) logs.add(map(rs)); }
             }
-            return new Page<>(logs, page, pageSize, total);
+            return new Page<>(logs, currentPage, pageSize, total);
         } catch (SQLException e) {
             throw DbErrors.fail("查询操作日志失败", e);
         }

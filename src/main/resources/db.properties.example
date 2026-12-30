@@ -1,8 +1,8 @@
 # 复制为 db.properties 后填写本机口令；该文件已被 .gitignore 排除，不要提交。
-# 优先级：环境变量 > db.properties > 代码内默认值（见 util/Database.java）
-#   DB_URL / DB_USERNAME / DB_PASSWORD / DB_DRIVER
-# 连接池参数（可选，见 util/Database.java 内置轻量连接池）：
-#   DB_POOL_MAX（默认 10）/ DB_POOL_TIMEOUT_MS（借用超时，默认 5000）
+# 优先级：环境变量 > db.properties（或 -Dscriptbooking.config 外部文件）> db.pool.properties（随包默认）> 代码兜底
+#   数据库连接：DB_URL / DB_USERNAME / DB_PASSWORD / DB_DRIVER（对应 db.url / db.username / db.password / db.driver）
+#   连接池参数：DB_POOL_MAX / DB_POOL_TIMEOUT_MS（对应 db.pool.max / db.pool.timeoutMs）
+# 连接池默认值见 src/main/resources/db.pool.properties，下面的连接池配置项用于按环境覆盖。
 # 容器部署只需在 docker-compose.yml 里设置环境变量，无需此文件。
 db.url=jdbc:mysql://localhost:3306/script_booking?useUnicode=true&characterEncoding=UTF-8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
 db.username=root

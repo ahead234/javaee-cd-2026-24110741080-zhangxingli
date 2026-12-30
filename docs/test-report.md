@@ -3,9 +3,9 @@
 | 项 | 内容 |
 | --- | --- |
 | 被测系统 | 雾灯剧场 · 剧本杀场次管理与预约系统（`script-booking-system`） |
-| 版本 / 提交 | v1.0（以仓库标签 `v1.0` 对应提交为准） |
+| 版本 / 提交 | v1.2（标签 `v1.1` 起含两次平台评语整改；本报告 V2.1 对应 `v1.2`，提交见仓库 `git log`） |
 | 作者 / 学号 | 张兴利 / 24110741080 |
-| 文档版本 | V2.0（2026-12-28） |
+| 文档版本 | V2.1（2026-12-30，补分页边界 4 个单测与分页页面实测、更新余位对账执行结果） |
 | 关联文档 | [需求规格说明书](requirements.md)、[接口清单](routes.md)、[部署手册](../DEPLOY.md)、[交付前审查记录](final-audit.md)、[AI 审查记录](ai-review.md) |
 
 ### 文档修订记录
@@ -16,6 +16,7 @@
 | V1.1 | 2026-11-30 | 交付前审查：`mvn -B clean package` 20 个用例全绿；干净克隆 + 独立 Tomcat 9 实例七步走通；`/health` 与 `verify.sh` 五项通过；基线合规检索为 0 | [final-audit.md](final-audit.md) |
 | V1.2 | 2026-12-01 | 补配对部署：搭档在 Windows 11 + JDK 11 + Tomcat 9 独立部署成功，`deploy/verify.sh` 五项全过、退出码 0 | [pair-deploy-handoff.md](pair-deploy-handoff.md)、提交 `1598c53` |
 | V2.0 | 2026-12-28 | 按考核大纲重整：补测试环境与策略、用例编号、必备功能覆盖矩阵、异常/权限/数据一致性用例、缺陷记录与未执行项，保留历史结论不改写 | 考核大纲环节四；整改见 [iteration-log.md](iteration-log.md) |
+| V2.1 | 2026-12-30 | 补 `PageTest` 4 个分页边界单测（单测总数 24）、房间分页页面实测 PG-01～PG-08 与越界页码缺陷 BUG-11、余位对账在演示库实际返回空集；其余历史结论不改写 | 平台第二次评语（可演示性第 1 条、提交过程第 2 条）；见 `docs/iteration-log.md` 第 9 节、`docs/screenshots/README.md` |
 
 > 原则：本报告中“通过”的结论必须对应可复现的命令、脚本输出或页面/数据库实测；“未执行”的项目如实列出，不用设计推断代替测试结果。
 
@@ -26,7 +27,7 @@
 | 操作系统 | Windows（开发机）；搭档部署机 Windows 11 |
 | JDK | Temurin 1.8.0_504（主构建，`D:\appdata\jdk`）；另验证 JDK 24.0.2 交叉构建仍为 target 1.8 |
 | 构建工具 | Maven 3.9.14（README/DEPLOY 要求 3.8+） |
-| 数据库 | MySQL 8.0（字符集 `utf8mb4`）；本机检测到 MySQL CLI 9.0.1 |
+| 数据库 | MySQL 8.0（字符集 `utf8mb4`）；本机演示使用 MySQL 9.0.1（与 8.0 协议/schema 兼容），独立演示库 `script_booking_ui` |
 | 容器 | Tomcat 9.0.122（开发机独立实例）；搭档环境 Tomcat 9 |
 | 单元测试 | JUnit Jupiter 5.10.3 + Maven Surefire 3.2.5 |
 | 部署验证脚本 | `deploy/verify.sh`（Git Bash） / `deploy/verify.ps1`（PowerShell） |
@@ -36,17 +37,17 @@
 | 层次 | 方法 | 覆盖内容 | 结果载体 |
 | --- | --- | --- | --- |
 | 静态与基线检查 | 命令检索、IDE 诊断 | 无 `jakarta.*`、无 Tomcat 10+ 依赖、无编译错误；JSP 不含 SQL 与 scriptlet | 命令输出、诊断结果 |
-| 单元测试 | `mvn test`（JUnit 5） | 校验规则、注册输入校验、登录限流、回跳白名单 | Surefire 报告（20 用例） |
+| 单元测试 | `mvn test`（JUnit 5） | 校验规则、注册输入校验、登录限流、回跳白名单、分页边界 | Surefire 报告（24 用例） |
 | 构建与产物 | `mvn clean package`、`javap` | WAR 打包成功、字节码 major 52 | 构建日志、WAR 文件 |
 | 部署验证 | 干净克隆 + 独立 Tomcat 9 实例 + `deploy/verify.sh` | 健康检查、应用与数据库状态、登录页、静态资源 | 脚本输出、退出码 0 |
 | 配对部署 | 搭档按 `DEPLOY.md` 独立部署 | 文档可复现性 | 交接单回执 |
-| 页面实测 | 浏览器操作 + 数据库核对 | 房间管理 5 个场景、改期 7 条规则、登录/权限等 | ai-review 运行验证表、数据库查询 |
+| 页面实测 | 浏览器操作 + 数据库核对 | 房间管理 5 个场景、房间分页 PG-01～PG-08、改期 7 条规则与状态机、登录/权限等 | ai-review 运行验证表、`docs/screenshots/` 20 张真实截图、数据库查询 |
 | 代码级核验 | 逐条对照实现 | 事务、行锁、CSRF、越权、状态机、预编译语句 | 源码位置与说明 |
 | 页面回归清单 | 用例设计（待/可复跑） | 注册页 19 条交互（`docs/register-test-cases.md`） | 用例清单 |
 
-## 3. 自动化单元测试（20 / 20 通过）
+## 3. 自动化单元测试（24 / 24 通过）
 
-执行命令：`mvn -B clean package` → `Tests run: 20, Failures: 0, Errors: 0, Skipped: 0`，同时产出 `target/script-booking-system.war`。
+执行命令：`mvn -B clean package` → `Tests run: 24, Failures: 0, Errors: 0, Skipped: 0`，同时产出 `target/script-booking-system.war`（2026-12-30 本机 JDK 8 实测）。
 
 | 测试类 | 用例数 | 覆盖内容 | 结果 |
 | --- | :-: | --- | :-: |
@@ -54,6 +55,7 @@
 | `RegistrationValidationTest` | 7 | 合法注册输入通过；常见手机号号段通过；非法用户名拒绝；手机号非 11 位/格式错误拒绝；弱密码或不含字母数字拒绝；两次密码不一致拒绝 | 通过 |
 | `LoginThrottleTest` | 5 | 阈值前放行；达到阈值锁定并返回剩余分钟；登录成功清零；按「账号 + IP」隔离；账号大小写/空白归一 | 通过 |
 | `WebUtilTest` | 5 | 站内相对路径保留；上下文路径不重复拼接；`//host` 与绝对 URL 拒绝；反斜杠与换行（头注入）拒绝；空白或超长拒绝 | 通过 |
+| `PageTest` | 4 | 越界页码收敛到最后一页；0/负数页码归一；空结果固定第 1 页；非法 pageSize 回落为 1 | 通过 |
 
 **单元测试用例明细**：
 
@@ -79,6 +81,10 @@
 | UT-18 | `WebUtilTest#rejectsOpenRedirectTargets` | 安全 | 通过 |
 | UT-19 | `WebUtilTest#rejectsHeaderInjectionAndBackslash` | 安全 | 通过 |
 | UT-20 | `WebUtilTest#rejectsBlankAndOverlong` | 边界 | 通过 |
+| UT-21 | `PageTest#clampsOutOfRangePageToLastPage` | 边界 | 通过 |
+| UT-22 | `PageTest#normalizesZeroAndNegativePage` | 边界 | 通过 |
+| UT-23 | `PageTest#emptyResultStaysOnFirstPage` | 边界 | 通过 |
+| UT-24 | `PageTest#invalidPageSizeFallsBackToOne` | 边界 | 通过 |
 
 ## 4. 构建、打包与基线合规
 
@@ -87,7 +93,7 @@
 | TC-B-01 | JDK 8 编译与 WAR 打包 | `mvn clean test package`（`JAVA_HOME` 指向 JDK 1.8.0_504） | 通过 | 日志 `javac [debug target 1.8]`，产出 WAR |
 | TC-B-02 | 字节码级别 | `javap -verbose` 查看 class | 通过 | `major version: 52`（Java 8） |
 | TC-B-03 | JDK 24 交叉构建 | `mvn clean package -DskipTests`（JDK 24.0.2） | 通过 | 仍按 target 1.8 编译，仅提示建议 `--release 8` |
-| TC-B-04 | 单测全绿 | `mvn -B clean package` | 通过 | `Tests run: 20, Failures: 0, Errors: 0` |
+| TC-B-04 | 单测全绿 | `mvn -B clean package` | 通过 | `Tests run: 24, Failures: 0, Errors: 0`（2026-12-30） |
 | TC-B-05 | 无越界命名空间/依赖 | `grep -rn "jakarta" src pom.xml deploy Dockerfile docker-compose.yml sql` | 通过 | 命中 0 行 |
 | TC-B-06 | 无 Tomcat 10+ 依赖 | `grep -rn "tomcat-10\|10\.0\." …` | 通过 | 命中 0 行 |
 | TC-B-07 | 分层与文件落点 | `git ls-files` 核对包结构 | 通过 | action/service/dao/model/filter/interceptor/util/web/exception 齐备（51 个类、35 个 JSP/JSPF） |
@@ -140,6 +146,7 @@
 | TC-F-10 | 接待核销 | 店员对 `CONFIRMED` 预约执行到店；对已 `CHECKED_IN` 且场次结束的预约执行完成；开演后对 `CONFIRMED` 执行未到店 | 状态按状态机流转，`booked_count` 同事务更新 | 通过 | 代码核验（`BookingService#changeStatus`） |
 | TC-F-11 | 评价审核 | 管理员将待审核评价发布/隐藏，不填原因提交 | 缺原因被拒；成功记录审核人与时间；公开页只显示已发布 | 通过 | 代码核验（`AdminReviewAction`、`ReviewService#moderate`） |
 | TC-F-12 | 用户与日志 | 管理员禁用 `disabled` 演示账号，该账号登录；管理员尝试禁用自己 | 被禁用账号无法登录；自禁用被拒；关键操作在 `/admin/logs` 可查 | 通过 | 页面实测（演示账号用于验证拦截）+ 代码核验 |
+| TC-F-13 | 房间分页交互 | 12 间房下访问 `/admin/rooms`、`?page=2`、`?pageSize=20`、`?page=99`、`?keyword=推理`、`?keyword=房&pageSize=10` 翻页等 | 默认 10 条/页分 2 页；第 2 页 2 行；每页 20 条一页且无分页条；越界页码收敛第 2 页；筛选/空态正确；翻页保留 keyword/pageSize | 通过 | 页面实测（2026-12-30，`docs/iteration-log.md` 5.4 节 PG-01～PG-08，截图 `03/04/04b/04c/04d/05/05b`）+ `PageTest` |
 
 ## 8. 异常与边界用例
 
@@ -187,7 +194,7 @@
 | TC-DAT-03 | 场次取消联动 | 关联有效预约全部 `CANCELLED_BY_STORE`，容量清零，日志写入，同事务 | 代码核验（`SessionService#cancel`） | 通过 |
 | TC-DAT-04 | 核销状态变更与容量 | 未到店/完成按规则释放有效占位，日志同事务 | 代码核验（`BookingService#changeStatus`） | 通过 |
 | TC-DAT-05 | 并发抢最后余位 | 行锁串行化，仅一人成功，`booked_count` 不为负、不超容量 | **部分验证**：行锁代码 + `CHECK (0 <= booked_count <= capacity)` + 生成列唯一索引；双会话并发压测未自动化执行，列入答辩前验收步骤 | 代码级通过 / 并发实测未执行 |
-| TC-DAT-06 | 余位对账脚本 | `sql/check_booking_capacity.sql` 返回空集 | 脚本已提供；本次未记录实际执行输出，列入 `DEPLOY.md` 初始化步骤与验收步骤 | 未执行（如实标注） |
+| TC-DAT-06 | 余位对账脚本 | 在演示库执行 `sql/check_booking_capacity.sql` 返回空结果集（`booked_count` 与实际有效预约人数一致） | 2026-12-30 实测返回空集；数据为 `schema.sql` + `seed.sql` + `demo-screenshot-data.sql`，并完成改期/到店操作后；`booked_count` 核对：原场次 4→2、目标 0→2 | 通过 |
 
 ## 11. 缺陷与修复记录
 
@@ -203,6 +210,7 @@
 | BUG-08 | 克隆后 README 首屏是部署手册 | README 内容错位 | 重写为项目首页，部署细节并入 `DEPLOY.md` | 检查项 1 通过；提交 `642dd32` |
 | BUG-09 | 构建产物/崩溃日志/IDE 配置被跟踪 | `.gitignore` 规则不足 | 退出跟踪并补规则 | 提交 `499a68e` |
 | BUG-10 | 房间改名会影响历史场次指向 | AI 建议级联改场次表，风险高 | 改为编号与名称创建后只读，服务层强制保留原值 | 编辑页只读灰底 + `RoomService#save` 代码核验 |
+| BUG-11 | 列表页码越界（如 `page=99`）返回空列表但显示“第 99 / 2 页”且仍可点上一页 | DAO 直接用请求页码算 OFFSET，未按总数收敛 | `Page.clampPage` 收敛到 [1, 总页数]；7 个列表 DAO 在 count 后以有效页码计算 OFFSET 与返回页码；`PageTest` 4 个用例覆盖 | `mvn -B test` 24 用例通过；页面 `?page=99` 返回第 2/2 页 2 行（截图 `04c`）；提交 `fix(房间模块)`、`test(分页)` |
 
 > AI 初稿中的其他问题（`jakarta.*`、JSTL 3.0 URI、JSP scriptlet 取数、SQL 拼串、改期名额不动、归属校验缺失等）已记录在 [docs/ai-review.md](ai-review.md) 与 [AI_LOG](../AI_LOG.md)，未进入最终代码。
 
@@ -210,15 +218,15 @@
 
 1. **容器路线**（`Dockerfile` / `docker-compose.yml`）未实跑：开发机 WSL 被安全策略禁用导致 Docker 引擎不可用；正式部署路线为独立 Tomcat 9 实例。
 2. **双会话并发抢最后一位**未做自动化压测：已有行锁、CHECK 与唯一索引的代码级保证，答辩前按 `DEPLOY.md` 验收步骤手工执行并补记结果。
-3. **`sql/check_booking_capacity.sql`** 本次未记录实际执行输出，需在答辩演示环境执行并确认返回空集。
+3. **`sql/check_booking_capacity.sql`** 已于 2026-12-30 在演示库执行并返回空集（见 TC-DAT-06），不再列为未执行；答辩前如重置演示库需重新执行一次。
 4. **注册页交互用例 R-01 ～ R-19**（[docs/register-test-cases.md](register-test-cases.md)）为页面回归清单，服务端输入规则已由单测覆盖，浏览器交互未逐条留痕，答辩前按清单抽测。
 5. **跨浏览器/移动端适配**未做多浏览器矩阵测试，仅按响应式布局实现走查。
 6. 上述未执行项不影响已通过的单测、构建、部署与已实测业务规则结论；本报告不将其计为通过。
 
 ## 13. 测试结论
 
-- **构建与基线**：JDK 8 编译、WAR 打包、20 个单元测试全部通过，字节码为 Java 8，无越界依赖。
+- **构建与基线**：JDK 8 编译、WAR 打包、24 个单元测试全部通过（含 `PageTest` 4 个分页边界），字节码为 Java 8，无越界依赖。
 - **部署与复现**：独立 Tomcat 9 实例从零部署走通，`/health` 与 `deploy/verify.sh` 五项检查通过；搭档在另一台 Windows 11 + JDK 11 + Tomcat 9 环境按文档独立部署成功。
 - **功能与规则**：必备功能均已实现；容量/余位、改期 7 条规则、房间与排期冲突、评价一单一评与审核、权限与 CSRF 等关键规则有页面实测或代码 + 单测证据。
-- **已知缺口**：容器路线未实跑；并发压测与对账脚本执行输出、注册页交互用例待答辩前补测（见第 12 节）。
+- **已知缺口**：容器路线未实跑；并发压测与注册页交互用例待答辩前补测（对账脚本已在演示库实测返回空集，见 TC-DAT-06）。
 - **结论**：系统满足需求规格中的验收标准第 1～9 项中可自动化与已实测部分；未执行项按计划在答辩前补记，不以推断代替结果。

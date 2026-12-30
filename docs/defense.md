@@ -5,7 +5,7 @@
 | 项目 | 雾灯剧场 · 剧本杀场次管理与预约系统（`script-booking-system`） |
 | 作者 / 学号 | 张兴利 / 24110741080 |
 | 题目编号 | 以抽题记录为准（答辩开场前核对） |
-| 仓库版本 | 标签 `v1.1`（含第一次平台评语整改；首次提交基线 `v1.0`，`https://github.com/ahead234/javaee-cd-2026-24110741080-zhangxingli`） |
+| 仓库版本 | 标签 `v1.2`（含第一、二次平台评语整改；首次提交基线 `v1.0`，`https://github.com/ahead234/javaee-cd-2026-24110741080-zhangxingli`） |
 | 对应考核大纲 | 表 4 答辩流程（10 分钟：陈述 3 分钟 + 演示 2 分 20 秒 + 质询 4 分钟）、表 5 评分项 |
 
 ## 0. 答辩资格材料自查
@@ -99,7 +99,7 @@ VALUES
    6, 0, '推理二号房', '阿远', 128.00, 'OPEN', '答辩改期演示用');
 ```
 
-执行后按 `sql/check_booking_capacity.sql` 对账应返回空集。也可在答辩现场用 `manager` 登录后台新建同剧本未来场次替代第 3 步（顺便展示排期校验，但耗时约 20 秒，建议提前准备）。
+执行后按 `sql/check_booking_capacity.sql` 对账应返回空集。也可直接执行仓库中的 `sql/demo-screenshot-data.sql`：它会把 `seed.sql` 的 OPEN 场次按当前日期平移到未来、追加 7 间房（共 12 间，便于演示房间分页）并追加同剧本改期目标场次（编号按日期生成，如 `SS-20270108-01`），与 `docs/screenshots/` 的截图数据一致。也可在答辩现场用 `manager` 登录后台新建同剧本未来场次替代第 3 步（顺便展示排期校验，但耗时约 20 秒，建议提前准备）。
 
 ### 3.4 浏览器预置
 
@@ -116,11 +116,72 @@ VALUES
 | D1 | 打开 `/login`，用 `player / 123456` 登录 | 登录后轮换 Session ID；右上角显示角色 | 10s |
 | D2 | 进入 `/sessions`（近期场次），点场次 1 详情 → 点“预约” | 余位实时来自 `booked_count`；仅 `OPEN` 且未开演可见 | 15s |
 | D3 | 填 1 人、联系人、11 位手机号提交 | 成功跳到预约详情；提示已生成预约编号 | 15s |
-| D4 | 进入“我的预约” → 打开该预约详情 → 点“改期”，选 `SS-DEMO-RS` 提交 | 事务内原场次 −1、目标场次 +1；详情显示改期次数 = 1 | 20s |
+| D4 | 进入“我的预约” → 打开该预约详情 → 点“改期”，选 `SS-DEMO-RS`（或演示数据脚本生成的 `SS-20270108-01`）提交 | 事务内原场次 −N、目标场次 +N；详情显示改期次数 = 1，改期入口消失（见 4.1 节截图 07～10） | 20s |
 | D5 | 后台查看该场次余位变化（或直接看场次详情） | 两侧名额一致，可口头报数字（如原余位 2→3、目标 6→5） | 10s |
 | D6 | 用 `manager` 登录 → `/admin/dashboard` | 指标卡与 ECharts 图表（本地脚本，无 CDN）；`/admin/api/stats` 提供 JSON | 15s |
 | D7 | `/admin/bookings` 选一笔 `CONFIRMED` 预约，用 `staff` 登录点“到店” | 状态机 `CONFIRMED → CHECKED_IN`，同事务记日志 | 10s |
 | D8 | 用 `player` 对 `COMPLETED` 预约提交评价 → `manager` 在 `/admin/reviews` 发布（填原因） | 仅已完成可评、一单一评、审核原因必填、公开只显示已发布 | 15s |
+
+### 4.1 预约改期与状态转换演示证据（真实截图）
+
+以下截图取自 2026-12-30 实际运行 `target/script-booking-system.war`（独立 Tomcat 9.0.122 + MySQL 演示库 + Chrome 159）的页面，原始文件与复现步骤见 [`docs/screenshots/README.md`](screenshots/README.md)。演示数据：`player`（林小舟）的预约 `BK202610290001`（id=1，2 人，原场次 `SS-20261101-01` / id=1），改期目标场次 `SS-20270108-01`（id=8）。
+
+| 阶段 | 页面/操作 | 预期 | 实测结果 | 截图 |
+| --- | --- | --- | --- | --- |
+| 改期前 | `player` → 我的预约 → 预约详情 | 状态 `CONFIRMED`，有「申请改期」按钮，无改期记录；场次 `2027-01-05 14:00` | 与预期一致 | `screenshots/07-booking-before-reschedule.png` |
+| 选择目标场次 | 详情点「申请改期」→ 候选列表 | 只列同剧本其他开放场次，显示剩余改期次数 1 次 | 仅 `SS-20270108-01`，剩余 6 位、剩余改期次数 1 次 | `screenshots/08-reschedule-form.png` |
+| 提交改期 | 选中目标场次 → 确认改期（事务：原场次 −2、目标 +2、改预约、写日志） | 仍为 `CONFIRMED`；场次变为 `2027-01-08 19:00`；显示“已改期 1 次”；「申请改期」入口消失 | 提示“改期成功，新的场次与名额已生效”；`reschedule_count=1`、`session_id=8`；原场次 `booked_count 4→2`、目标 `0→2`；操作日志 `BOOKING_RESCHEDULE` 1 条 | `screenshots/09-booking-after-reschedule.png` |
+| 二次改期 | 再次访问 `/bookings/reschedule?id=1` | 被拒绝，不产生第二次改期 | 跳回详情并提示“该预约当前不可改期：仅已确认、未改期且距开演 2 小时以上的预约可以改期”；数据库 `reschedule_count` 仍为 1 | `screenshots/10-reschedule-second-attempt.png` |
+| 后台核对 | `manager` → 预约管理 → `BK202610290001` | 后台显示改期后的场次时间，状态 `CONFIRMED` | 列表显示 `2027-01-08 19:00`、`SS-20270108-01`；详情页可现场登记到店 | `screenshots/13-admin-bookings.png`、`screenshots/14-admin-booking-detail.png` |
+
+**页面证据摘录**：
+
+<img src="screenshots/07-booking-before-reschedule.png" alt="改期前：CONFIRMED，有申请改期入口" width="720">
+
+<img src="screenshots/08-reschedule-form.png" alt="改期候选场次：仅同剧本 SS-20270108-01" width="720">
+
+<img src="screenshots/09-booking-after-reschedule.png" alt="改期成功：场次变更、已改期 1 次、入口消失" width="720">
+
+<img src="screenshots/10-reschedule-second-attempt.png" alt="二次改期被拦截提示" width="720">
+
+**状态转换实测（staff 账号，预约 `BK202610300001` / id=3）**：
+
+| 操作 | 转换 | 预期 | 实测结果 | 截图 |
+| --- | --- | --- | --- | --- |
+| 后台预约详情点「登记到店」 | `CONFIRMED → CHECKED_IN` | 状态变为 `CHECKED_IN`，提示“预约状态已更新”，写日志 `BOOKING_STATUS_CHECKED_IN`，`booked_count` 不变 | 与预期一致；日志记录“预约状态由CONFIRMED变更为CHECKED_IN” | `screenshots/15-booking-checked-in.png` |
+| 再点「标记完成」（场次尚未结束） | `CHECKED_IN → COMPLETED` 被拒 | 不允许提前完成，提示“场次结束前不能标记完成”，状态保持 `CHECKED_IN` | 与预期一致；跳回列表并提示“场次结束前不能标记完成” | `screenshots/16-booking-complete-rejected.png` |
+
+### 4.2 预约状态机与改期测试用例（预期结果）
+
+**A. 状态转换用例**（实现见 `BookingService#changeStatus` / `cancelByPlayer` / `SessionService#cancel`；`*` 为已在本机实测项）
+
+| 编号 | 起始状态 | 触发操作 / 条件 | 预期目标状态 | 预期结果与守卫 | 验证方式 |
+| --- | --- | --- | --- | --- | --- |
+| ST-01* | `CONFIRMED` | staff 后台「登记到店」（任意时间） | `CHECKED_IN` | 成功；写日志 `BOOKING_STATUS_CHECKED_IN`；名额不变 | 页面实测（截图 15） |
+| ST-02* | `CHECKED_IN` | staff 后台「标记完成」，当前时间 < 场次结束时间 | 保持 `CHECKED_IN` | 拒绝，提示“场次结束前不能标记完成”，不写状态变更 | 页面实测（截图 16） |
+| ST-03 | `CHECKED_IN` | staff 后台「标记完成」，当前时间 ≥ 场次结束时间 | `COMPLETED` | 成功；`booked_count -= party_size`；写日志 `BOOKING_STATUS_COMPLETED`；之后玩家可评价（一单一评） | 代码核对 + 答辩现场（将场次时间调到过去后演示） |
+| ST-04 | `CONFIRMED` | staff 后台「标记未到店」，当前时间 < 场次开始时间 | 保持 `CONFIRMED` | 拒绝，提示“场次开始前不能标记未到店” | 代码核对 + 页面直测（预约 4 为 CONFIRMED 且场次在未来） |
+| ST-05 | `CONFIRMED` | staff 后台「标记未到店」，当前时间 ≥ 场次开始时间 | `NO_SHOW` | 成功；`booked_count -= party_size`；写日志 `BOOKING_STATUS_NO_SHOW` | 代码核对 |
+| ST-06 | `CONFIRMED` | 玩家本人「取消预约」，场次未开始 | `CANCELLED_BY_PLAYER` | 成功；`booked_count -= party_size`；写日志 `BOOKING_CANCEL_PLAYER`；已有评价入口不可用 | 代码核对 + 页面操作（另建测试预约） |
+| ST-07 | `CHECKED_IN` / `COMPLETED` / `NO_SHOW` / `CANCELLED_*` | 玩家「取消预约」或 staff「到店」等 | 保持原状态 | 拒绝：“当前预约状态不允许取消” / “仅已确认预约可以登记到店” / “仅已到店预约可以完成” | 代码核对（`BookingService` 状态判断 + 条件 UPDATE） |
+| ST-08 | 任意非 `CONFIRMED` 状态（如已取消） | 取消场次（`SessionService#cancel`） | `CANCELLED_BY_STORE` | 仅影响该场次下 `CONFIRMED` 的预约；`booked_count` 清零；写日志并逐单提示 | 代码核对 + 事务内 `cancelActiveBySession` |
+| ST-09 | `COMPLETED` | 玩家提交评价（未评价过） | 预约不变，生成 `PENDING` 评价 | 仅已完成可评；`booking_id` 唯一（`uk_review_booking`）保证一单一评；评分 1–5 | 代码核对 + 数据库唯一约束 |
+| ST-10 | 同一用户同一场次 | 已有 `CONFIRMED`/`CHECKED_IN` 时再次预约 | 保持原预约 | 拒绝“您已预约过该场次”；生成列 `active_user_session` + `uk_booking_active` 兜底 | 代码核对 + 唯一索引 |
+
+**B. 改期转换用例**（实现见 `BookingService#reschedule`；`*` 为已在本机实测项）
+
+| 编号 | 前置条件 | 操作 | 预期结果 | 验证方式 |
+| --- | --- | --- | --- | --- |
+| RS-01* | 本人、`CONFIRMED`、`reschedule_count=0`、距开演 > 2h | 改到同剧本 `SS-20270108-01` | 成功；仍 `CONFIRMED`；`session_id 1→8`、`reschedule_count 0→1`；原场次 `booked_count 4→2`、目标 `0→2`（同事务） | 页面实测（截图 08/09）+ 数据库核对 + 日志 `BOOKING_RESCHEDULE` |
+| RS-02* | 同 RS-01，已改期 1 次 | 再次访问改期页 | 详情页不再显示入口；直接访问被拒，提示“该预约当前不可改期：仅已确认、未改期且距开演 2 小时以上的预约可以改期”；`reschedule_count` 仍为 1 | 页面实测（截图 10） |
+| RS-03 | `status` 为 `CHECKED_IN` / `COMPLETED` / `CANCELLED_*` | 直接 POST `/bookings/reschedule` | 拒绝“仅已确认的预约可以改期”；状态与名额均不变 | 代码核对（Service 二次判定，不依赖前端） |
+| RS-04 | 非本人预约（`player2` 用 `id=1`） | 直接访问/提交改期 | 拒绝“无权修改他人的预约”；Service 校验 `snapshot.getUserId() != userId` | 代码核对 + 现场指定操作 O1 |
+| RS-05 | 距原场次开演 ≤ 2 小时（含已开演） | 提交改期 | 拒绝“开演前 2 小时内不可改期，如需调整请联系门店”；不改任何数据 | 代码核对（`startTime.minusHours(2)`） |
+| RS-06 | 目标场次属于不同剧本 | 伪造 `targetSessionId` POST | 拒绝“只能在同剧本的不同场次之间改期” | 代码核对 |
+| RS-07 | 目标场次非 `OPEN` / 已开演 / 剩余容量 < 本单人数 | 提交改期 | 分别拒绝“目标场次当前不可预约”/“目标场次仅剩 N 位，少于本单人数”；可改期列表对余位不足场次灰显 | 代码核对 + 页面灰显逻辑（`reschedule.jsp`） |
+| RS-08 | 目标场次已有该用户的有效预约 | 提交改期 | 拒绝“您在目标场次已有有效预约”；并发下由 `active_user_session` 唯一键兜底并转为同样提示 | 代码核对（`activeExists` + `SQLIntegrityConstraintViolationException`） |
+| RS-09 | 改期事务中任一步失败（如并发变更状态） | 提交改期 | 整体回滚：原场次名额不释放、目标名额不占用、预约不变；提示“预约状态已变化，请刷新后重试”或“改期失败，请稍后重试” | 代码核对（`setAutoCommit(false)` + `rollback` + 条件 UPDATE） |
+| RS-10 | 两笔反向改期并发 | 同时互改 | 按场次 id 升序 `FOR UPDATE` 加锁，避免死锁；最多一笔成功，另一笔按规则拒绝或回滚 | 代码核对（`Math.min` / `Math.max` 锁序） |
 
 **评委指定操作预案（按大纲“现场执行评委指定操作至少一项”，任选其一二演示）**：
 
@@ -217,25 +278,26 @@ VALUES
 
 | 评委可能要求 | 命令 / 位置 |
 | --- | --- |
-| 看提交过程与分支 | `git log --oneline --graph --decorate`（`main` 分支：首次提交 34 次按周推进，第一次评语整改 8 个提交经 PR #2 合入）；标签 `v1.0`（首次提交）、`v1.1`（评语整改） |
-| 看标签 | `git tag -n` → `v1.0`、`v1.1` |
+| 看提交过程与分支 | `git log --oneline --graph --decorate`（`main` 分支：首次提交 34 次按周推进，第一次评语整改 8 个提交经 PR #2 合入，第二次评语整改经 `fix/review-round2` 分支合入）；标签 `v1.0`（首次提交）、`v1.1`（第一次评语整改）、`v1.2`（第二次评语整改） |
+| 看演示截图 | 打开 `docs/screenshots/`，或看 [`docs/screenshots/README.md`](screenshots/README.md) 的环境与复现说明 |
+| 看标签 | `git tag -n` → `v1.0`、`v1.1`、`v1.2` |
 | 看 AI 初稿与最终代码差异 | 打开 `docs/ai-draft/RoomDao.draft.java`、`BookingReschedule.draft.java` 与 `dao/RoomDao.java`、`service/BookingService.java` 对照 |
 | 看权限配置 | `src/main/resources/struts.xml` 拦截栈与各 `<action>` |
 | 看数据库约束 | `sql/schema.sql` 的 `active_user_session`、CHECK、索引 |
-| 现场跑单测 | `mvn -B clean test` → `Tests run: 20, Failures: 0` |
+| 现场跑单测 | `mvn -B clean test` → `Tests run: 24, Failures: 0` |
 | 现场验证部署 | `bash deploy/verify.sh <baseUrl>` → 结果: 全部通过 |
 | 看需求到实现的对应 | `docs/requirements.md` 第 10 节追踪矩阵、`docs/development-spec.md` 第 8 节 |
 | 看测试与缺陷 | `docs/test-report.md` 第 3、11、12 节 |
 
 ## 8. 答辩前检查清单
 
-- [ ] 执行 `mvn -B clean test`，确认 20 个单测全绿
+- [ ] 执行 `mvn -B clean test`，确认 24 个单测全绿
 - [ ] `sql/seed.sql` 已导入，演示场次已调整到未来（第 3.3 节 SQL 已执行），并执行 `check_booking_capacity.sql` 返回空集
 - [ ] 独立 Tomcat 9 实例启动，`verify.sh` 结果“全部通过”、退出码 0
 - [ ] 演练主流程 D1 ～ D8 一遍，确认每一步页面与数据库状态
 - [ ] 演练至少 2 项评委指定操作（建议 O1 越权、O3 非法参数、O5 房间容量）
 - [ ] 计时练习陈述稿 3 分钟、演示 2 分 20 秒
-- [ ] 仓库已打 `v1.0`、`v1.1` 标签并推送；README 首屏文档索引可点开
+- [ ] 仓库已打 `v1.0`、`v1.1`、`v1.2` 标签并推送；README 首屏文档索引可点开；`docs/screenshots/` 截图可打开
 - [ ] 浏览器标签页、账号口令、录屏回退已准备
 - [ ] 关闭无关应用与通知，检查网络与麦克风
 

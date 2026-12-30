@@ -4,6 +4,7 @@
 <form class="filter-bar" method="get" action="${pageContext.request.contextPath}/admin/rooms">
     <div class="field field-grow"><label for="keyword">关键词</label><input class="input" id="keyword" name="keyword" value="<c:out value='${param.keyword}'/>" placeholder="房间编号或名称"></div>
     <div class="field"><label for="status">状态</label><select class="select" id="status" name="status"><option value="">全部</option><option value="ACTIVE" ${param.status == 'ACTIVE' ? 'selected' : ''}>可用</option><option value="MAINTENANCE" ${param.status == 'MAINTENANCE' ? 'selected' : ''}>检修</option><option value="DISABLED" ${param.status == 'DISABLED' ? 'selected' : ''}>停用</option></select></div>
+    <div class="field"><label for="pageSize">每页</label><select class="select" id="pageSize" name="pageSize"><option value="10" ${empty param.pageSize || param.pageSize == '10' ? 'selected' : ''}>10 条</option><option value="20" ${param.pageSize == '20' ? 'selected' : ''}>20 条</option><option value="50" ${param.pageSize == '50' ? 'selected' : ''}>50 条</option></select></div>
     <button class="button button-primary" type="submit">筛选</button>
 </form>
 <div class="table-wrap"><table class="data-table">

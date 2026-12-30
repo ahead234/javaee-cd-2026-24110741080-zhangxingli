@@ -5,7 +5,7 @@
 | 项目名称 | 雾灯剧场 · 剧本杀场次管理与预约系统（`script-booking-system`） |
 | 数据库 | MySQL 8.0 / InnoDB / `utf8mb4`（`utf8mb4_0900_ai_ci`） |
 | 库名 | `script_booking` |
-| 文档版本 | V1.2（2026-12-28，按第一次平台评语补强表清单约束、连接池与余位校验脚本说明） |
+| 文档版本 | V1.3（2026-12-30，按第二次平台评语补全主键 / 外键 / CHECK 约束明细表与脚本触发条件核对） |
 | 关联文档 | [需求规格说明书](requirements.md)、[架构设计说明书](development-spec.md)、[接口清单](routes.md) |
 
 ### 文档修订记录
@@ -17,6 +17,7 @@
 | V1.0 | 2026-11-30 ～ 2026-12-01 | 补充注册手机号/邮箱唯一约束与对应升级脚本；同步 9 张表最终结构 | `sql/upgrade-register-phone.sql`、`sql/upgrade-user-email.sql` |
 | V1.1 | 2026-12-28 | 按考核大纲补全为数据库设计说明书：逐表字段清单、范式与反范式说明、索引与查询匹配分析、容量估算与升级脚本对照；修正前版遗漏的 `room` 表与字段 | 考核大纲环节五；整改见 [docs/iteration-log.md](iteration-log.md) |
 | V1.2 | 2026-12-28 | 表清单补「约束 / 索引名」列并注明与 `schema.sql` 的对应；补应用侧连接池说明；新增 `check_booking_capacity.sql` 的使用场景、调度方案与告警处置（9.1 ～ 9.4） | 平台第一次评语（架构与数据库文档第 1 条、数据库脚本第 1 条）；流程见 `docs/iteration-log.md` 第 8 节 |
+| V1.3 | 2026-12-30 | 新增 2.1 节「主键 / 外键 / 唯一 / CHECK 约束明细表」，逐表列出约束类型、字段与约束名；明确 `room.ck_room_capacity` 的 `CHECK (capacity BETWEEN 2 AND 30)` 位置；9.2 注明触发条件已写入脚本头部注释；补 `sql/demo-screenshot-data.sql` 与截图证据入口 | 平台第二次评语（架构与数据库文档第 1 条、数据库脚本第 1、2 条）；见 `docs/iteration-log.md` 第 9 节 |
 
 ## 1. 设计目标与约束
 
@@ -63,6 +64,24 @@ sys_user ──< sys_user_role >── sys_role
    └──< sys_operation_log
 room.room_name ──(文本引用，无外键)── play_session.room_name
 ```
+
+### 2.1 主键、外键、唯一与 CHECK 约束明细
+
+下表按 `sql/schema.sql` 逐表核对（约束名与建表语句完全一致）；**主键**每表一个，**外键**共 9 个（InnoDB 默认 `RESTRICT`），**CHECK** 共 11 个。MySQL 8.0.16+ 对 CHECK 实际生效，应用层 `Validators` / Service 同时做友好提示，数据库约束作为最后一道兜底。
+
+| 表 | 主键 | 外键（字段 → 引用表.字段） | 唯一约束（字段） | CHECK 约束（表达式） | 普通索引 |
+| --- | --- | --- | --- | --- | --- |
+| `sys_user` | `id` | 无 | `uk_sys_user_username(username)`、`uk_sys_user_email(email)`、`uk_sys_user_phone(phone)`（NULL 可重复） | 无（状态用 ENUM 限定 `ACTIVE/DISABLED`） | 无 |
+| `sys_role` | `id` | 无 | `uk_sys_role_code(role_code)` | 无（角色码用 ENUM 限定 5 种） | 无 |
+| `sys_user_role` | `(user_id, role_id)` 联合主键 | `fk_user_role_user(user_id → sys_user.id)`、`fk_user_role_role(role_id → sys_role.id)` | 联合主键已保证唯一 | 无 | 无 |
+| `script_book` | `id` | 无 | `uk_script_code(script_code)` | `ck_script_players(min_players > 0 AND max_players >= min_players)`、`ck_script_duration(duration_minutes > 0)` | `idx_script_search(status, genre, title)` |
+| `room` | `id` | 无（`play_session.room_name` 为文本引用，不建外键，见 4.2） | `uk_room_code(room_code)`、`uk_room_name(room_name)` | **`ck_room_capacity: CHECK (capacity BETWEEN 2 AND 30)`**（`sql/schema.sql` `room` 表定义末尾，带注释） | 无 |
+| `play_session` | `id` | `fk_session_script(script_id → script_book.id)` | `uk_session_code(session_code)` | `ck_session_capacity(capacity > 0 AND booked_count >= 0 AND booked_count <= capacity)`、`ck_session_time(end_time > start_time)`、`ck_session_price(unit_price >= 0)` | `idx_session_filter(start_time, status, script_id)`、`idx_session_room_time(room_name, start_time, end_time)` |
+| `booking` | `id` | `fk_booking_user(user_id → sys_user.id)`、`fk_booking_session(session_id → play_session.id)` | `uk_booking_code(booking_code)`、`uk_booking_active(active_user_session)`（生成列：有效状态时 `user_id:session_id`，实现“同用户同场次仅一笔有效预约”） | `ck_booking_party_size(party_size > 0)` | `idx_booking_user(user_id, created_at)`、`idx_booking_session_status(session_id, status)`、`idx_booking_filter(status, created_at)` |
+| `review` | `id` | `fk_review_booking(booking_id → booking.id)`、`fk_review_user(user_id → sys_user.id)`、`fk_review_moderator(moderated_by → sys_user.id)` | `uk_review_booking(booking_id)`（一单一评） | `ck_review_rating(rating BETWEEN 1 AND 5)`、`ck_review_story(story_rating IS NULL OR story_rating BETWEEN 1 AND 5)`、`ck_review_dm(dm_rating IS NULL OR dm_rating BETWEEN 1 AND 5)`、`ck_review_atmosphere(atmosphere_rating IS NULL OR atmosphere_rating BETWEEN 1 AND 5)` | `idx_review_status(status, created_at)`、`idx_review_user(user_id, created_at)` |
+| `sys_operation_log` | `id` | `fk_log_operator(operator_id → sys_user.id)`（`operator_id` 可空，系统任务写入时为 NULL） | 无 | 无 | `idx_log_created(created_at)`、`idx_log_entity(entity_type, entity_id)` |
+
+> 核对命令：`grep -n "CONSTRAINT\\|CHECK\\|PRIMARY KEY\\|INDEX" sql/schema.sql`；`room` 表的 `ck_room_capacity` 与文档 3.5 节字段表、`RoomService#validate` 的“房间容量必须在2到30之间”提示三处一致。
 
 ## 3. 表结构明细
 
@@ -305,7 +324,8 @@ CONSTRAINT uk_booking_active UNIQUE (active_user_session)
 | --- | --- | --- |
 | `sql/schema.sql` | 建库 + 9 张表 + 约束 + 索引 | 先 `DROP TABLE IF EXISTS` 重建，**勿对已有数据的库执行** |
 | `sql/seed.sql` | 演示账号（admin/manager/staff/player/viewer/disabled）、剧本、房间、场次、预约、评价、日志 | 固定 ID，仅适合新建教学库；演示口令 `123456`（BCrypt 哈希），上线前清理 |
-| `sql/check_booking_capacity.sql` | 余位对账（结果应为空）+ 注释掉的修复 SQL | 每次改预约逻辑后执行 |
+| `sql/check_booking_capacity.sql` | 余位对账（结果应为空）+ 注释掉的修复 SQL；**文件头部注释列出 5 类触发条件/调用时机** | 每次改预约逻辑后、初始化后、发布后与每日巡检执行（见 9.2） |
+| `sql/demo-screenshot-data.sql` | 演示/截图辅助数据：追加 7 间房（共 12 间，用于房间分页）并把 `OPEN` 场次平移到未来、补 1 个同剧本改期目标场次 | 仅在 `schema.sql` + `seed.sql` 之后执行；**不要用于生产**；截图复现见 `docs/screenshots/README.md` |
 | `sql/upgrade-room.sql` | 历史库新增 `room` 表 | 对应 V0.2 |
 | `sql/upgrade-booking-reschedule.sql` | 历史库为 `booking` 增加 `original_session_id`、`reschedule_count` | 对应 V0.2 改期 |
 | `sql/upgrade-register-phone.sql` | 注册手机号唯一约束 | 对应 V1.0 |
@@ -333,6 +353,8 @@ CONSTRAINT uk_booking_active UNIQUE (active_user_session)
 | 每日巡检 | 营业结束后定时执行（见 9.3） | 提前发现异常，不等玩家投诉 |
 | 现场定位 | 出现“余位为负 / 超卖 / 改期后余位不符”反馈时 | 快速定位差异场次，再决定是否修复 |
 | 修复后复核 | 执行注释中的修复 `UPDATE` 之后 | 确认差异归零，且修复需满足“无并发写入 + 已备份” |
+
+> **触发条件核对**：上述 5 类时机已同步写入 `sql/check_booking_capacity.sql` 头部注释（初始化后、发布后、定时巡检、异常/运维、修复前后），脚本不建存储过程、不建触发器，也不在业务事务内自动调用；执行入口与调度见 9.3。
 
 ### 9.3 调度方案
 
@@ -394,7 +416,7 @@ DO
 | 断言 | 证据 | 状态 |
 | --- | --- | --- |
 | 9 张表 | `grep -c "CREATE TABLE" sql/schema.sql` → 9 | 已核对 |
-| `room` 表存在且容量 CHECK 2–30 | `sql/schema.sql` `ck_room_capacity` | 已核对 |
+| `room` 表存在且容量 CHECK 2–30 | `sql/schema.sql` `room` 表 `CONSTRAINT ck_room_capacity CHECK (capacity BETWEEN 2 AND 30)`（带注释），见 2.1 节 | 已核对 |
 | 条件唯一预约生成列 | `sql/schema.sql` `active_user_session` + `uk_booking_active` | 已核对 |
 | `booked_count` 与预约同事务更新 | `BookingService`、`SessionDao.changeBookedCount` | 已核对 |
 | 索引名与设计文档一致 | `schema.sql` 中 `idx_*` / `uk_*` 名称 | 已核对 |
