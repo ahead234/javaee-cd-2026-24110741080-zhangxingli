@@ -1,9 +1,18 @@
-# 实验四 AI 辅助记录：房间管理（Room）
+# AI 辅助代码审查记录（房间管理 RoomDao + 预约改期 BookingReschedule）
 
 - AI 工具：WorkBuddy 内置 AI 编程助手，模型 DeepSeek-V4.1-Flash
 - 技术基线：JavaEE 8（`javax.*`）+ Struts 2.5.26 + Tomcat 9.0.122 + JDK 1.8 + MySQL
-- 初稿留档：`docs/ai-draft/RoomDao.draft.java`、`docs/ai-draft/rooms.draft.jsp`（不参与编译与部署，仅作审查证据）
-- 最终实现：`model/Room.java`、`dao/RoomDao.java`、`service/RoomService.java`、`action/AdminRoomAction.java`、`views/admin/rooms.jsp`、`views/admin/room-form.jsp`
+- 初稿留档：`docs/ai-draft/RoomDao.draft.java`、`docs/ai-draft/rooms.draft.jsp`、`docs/ai-draft/BookingReschedule.draft.java`（不参与编译与部署，仅作审查证据）
+- 最终实现：`model/Room.java`、`dao/RoomDao.java`、`service/RoomService.java`、`action/AdminRoomAction.java`、`views/admin/rooms.jsp`、`views/admin/room-form.jsp`；`service/BookingService#reschedule`、`dao/BookingDao#reschedule`、`action/BookingAction#reschedule`、`views/booking/reschedule.jsp`
+
+## 文件状态与核查说明（回应第三轮评语 AI 使用记录第 2 条）
+
+| 项 | 说明 |
+| --- | --- |
+| 文件位置 | `docs/ai-review.md`（仓库根目录下 `docs/`），随 `v1.0` 起已入库，非缺失文件；`git log -- docs/ai-review.md` 可查提交历史 |
+| 内容范围 | 实验四房间管理（第一 ～ 四节、3.1 节）+ 实验五预约改期（文末、3.2 节）的 prompt 摘要、AI 输出与 Java EE 8 基线冲突、人工修改记录、运行验证结果与逐点对照 |
+| 与 `AI_LOG.md` 的关系 | `AI_LOG.md` 第 2 节第 6 ～ 8 条为预约改期使用记录，`AI_LOG.md` 第 4.2 节为人工修改记录；本文件给出审查过程、拒绝/修改理由与前后对照，两者相互引用 |
+| 第三轮评语核实 | 评语称“`docs/ai-review.md` 文件仍未补充、持续三轮未整改”，经核对文件实际存在且内容完整（含 3.1/3.2 两张逐点对照表与 5 张基线冲突处置表）；本轮补充本状态表与顶部总览索引，便于评阅侧定位，未删除或改动既有审查结论 |
 
 ## 审查记录总览
 
