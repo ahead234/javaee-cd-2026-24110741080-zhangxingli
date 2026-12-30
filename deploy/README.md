@@ -92,7 +92,44 @@ Expand-Archive -Path D:\deploy\backup\uploads-<时间戳>.zip `
     -DestinationPath D:\deploy\tomcat9\webapps\script-booking-system\uploads\covers -Force
 ```
 
-## 4. verify.sh / verify.ps1（部署后验证）
+## 4. 备份文件权限管控（必须遵守）
+
+备份包内含用户上传的剧本封面与目录结构，且会长期保留最近 10 份；按最小权限原则，备份文件只允许运行备份的账号与管理员读取，避免同一主机上的其他账号浏览或篡改备份。
+
+### 4.1 Linux / Git Bash
+
+- 脚本已内置权限收紧：`umask 077` 使新建备份目录为 `700`、备份包为 `600`，并在打包完成后显式执行 `chmod 600 "$DEST"`（幂等兜底）。
+- 已存在的备份目录不会被 `umask` 追溯，请手动收紧一次：
+
+```bash
+# 备份目录仅属主可进入（700），已有备份包仅属主可读写（600）
+chown -R script-booking:script-booking /var/backups/script-booking
+chmod 700 /var/backups/script-booking
+chmod 600 /var/backups/script-booking/uploads-*.tar.gz
+
+# 核对（预期目录 700、备份包 600）
+stat -c '%a %U:%G %n' /var/backups/script-booking /var/backups/script-booking/uploads-*.tar.gz
+```
+
+- 定时任务与重新部署脚本使用运行 Tomcat 的同一账号（如 `script-booking`），不要用 `root` 执行备份，避免生成 `root:root` 的 600 文件导致恢复时无权读取。
+- 恢复时同样以该账号解压，解压后确认 `uploads/covers` 对 Tomcat 进程可读（目录 755 / 文件 644 由部署目录的属主决定，不影响备份包本身的 600 权限）。
+
+### 4.2 Windows / PowerShell
+
+- `backup-uploads.ps1` 在生成备份包后调用 `icacls` 关闭继承并只授权当前运行用户（`/inheritance:r /grant:r "<当前用户>:F"`），等效于 Linux 的 `chmod 600`；若 `icacls` 执行失败会输出黄色警告，需按提示手动执行。
+- 建议备份目录也仅授权当前用户与管理员（首次创建后执行一次）：
+
+```powershell
+$me = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
+icacls D:\deploy\backup /inheritance:r /grant:r "${me}:(OI)(CI)F"
+icacls D:\deploy\backup /T /C          # 核对：仅当前用户、SYSTEM、Administrators 具有访问权限
+```
+
+- Windows 任务计划同理，配置为在运行 Tomcat 的账号（或专用备份账号）下执行，不以 SYSTEM 生成备份包后无法被当前用户读取。
+
+> 说明：备份包不包含数据库口令等密钥（口令只存在于环境变量 / `db.properties`，不进压缩包），收紧权限的目的是防止同一台主机上的其他低权限账号读取业务上传文件或替换备份。该权限设置已在 `deploy/backup-uploads.sh` / `deploy/backup-uploads.ps1` 中实现，并在 2026-12-30 的 Git Bash 实测中验证脚本生成备份成功（Windows 文件系统不保留 POSIX 位，Linux 上由 `umask 077 + chmod 600` 保证 600）。
+
+## 5. verify.sh / verify.ps1（部署后验证）
 
 ```bash
 bash deploy/verify.sh http://127.0.0.1:8080/script-booking-system   # 预期 5 项 [PASS]，退出码 0
@@ -104,11 +141,11 @@ powershell -ExecutionPolicy Bypass -File deploy\verify.ps1 -BaseUrl http://127.0
 
 参数为应用根地址（默认 `http://127.0.0.1:8080/script-booking-system`）；任一项失败退出码为 1，输出 `[FAIL] 检查项 实际值`，便于脚本或 CI 判断。
 
-## 5. 模板文件
+## 6. 模板文件
 
 | 模板 | 复制到 | 占位符 / 说明 |
 | --- | --- | --- |
-| `setenv.sh.template` / `setenv.bat.template` | 独立实例 `bin/setenv.sh` / `bin/setenv.bat` | `JAVA_HOME`、`CATALINA_BASE`、`HTTP_PORT`、`DB_URL` / `DB_USERNAME` / `DB_PASSWORD`、`DB_POOL_MAX` / `DB_POOL_TIMEOUT_MS` |
+| `setenv.sh.template` / `setenv.bat.template` | 独立实例 `bin/setenv.sh` / `bin/setenv.bat` | `JAVA_HOME`、`CATALINA_BASE`、`HTTP_PORT`、`DB_URL` / `DB_USERNAME` / `DB_PASSWORD`、`DB_POOL_MAX` / `DB_POOL_TIMEOUT_MS` / `DB_POOL_VALIDATE_TIMEOUT_SECONDS`（均可选，缺省取 `db.pool.properties`） |
 | `tomcat/conf/server.xml.template` | 独立实例 `conf/server.xml` | `${HTTP_PORT}`、`${SHUTDOWN_PORT}` 等占位符由 `setenv` 提供 |
 | `tomcat/conf/Catalina/localhost/app.xml.template` | 独立实例 `conf/Catalina/localhost/ROOT.xml` 等 | `docBase` 指向 WAR 解压目录；文件名即上下文路径 |
 
