@@ -23,8 +23,10 @@ import java.util.concurrent.atomic.AtomicInteger;
  *
  * <p>设计要点：</p>
  * <ol>
- *   <li>配置优先级：环境变量 &gt; db.properties（或 {@code -Dscriptbooking.config} 指定的外部文件）&gt; 代码默认值；</li>
- *   <li>连接池参数：{@code db.pool.max}（默认 10）、{@code db.pool.timeoutMs}（默认 5000），也可用环境变量
+ *   <li>配置优先级：环境变量 &gt; db.properties（或 {@code -Dscriptbooking.config} 指定的外部文件）&gt;
+ *       随包默认配置 {@code db.pool.properties} &gt; 代码兜底默认值；</li>
+ *   <li>连接池参数来自配置文件：{@code db.pool.max}（默认 10）、{@code db.pool.timeoutMs}（默认 5000），
+ *       见 {@code src/main/resources/db.pool.properties} 与 {@code db.properties.example}；也可用环境变量
  *       {@code DB_POOL_MAX}、{@code DB_POOL_TIMEOUT_MS} 覆盖；</li>
  *   <li>借出：优先复用空闲连接，借用前用 {@code isValid(2s)} 做存活校验；无空闲且未达上限时新建；
  *       达到上限则最多等待 {@code timeoutMs}，超时抛出 {@link BusinessException}，避免请求线程无限堆积；</li>
@@ -37,10 +39,9 @@ import java.util.concurrent.atomic.AtomicInteger;
  */
 public final class Database {
 
+    private static final String POOL_DEFAULTS_FILE = "db.pool.properties";
     private static final String DEFAULT_URL = "jdbc:mysql://localhost:3306/script_booking?useUnicode=true&characterEncoding=UTF-8" +
             "&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true";
-    private static final int DEFAULT_MAX_POOL_SIZE = 10;
-    private static final long DEFAULT_BORROW_TIMEOUT_MS = 5000L;
     private static final int VALIDATE_TIMEOUT_SECONDS = 2;
 
     private static final Properties PROPERTIES = new Properties();
@@ -55,9 +56,12 @@ public final class Database {
     private static volatile boolean shutdown;
 
     static {
-        int maxPoolSize = DEFAULT_MAX_POOL_SIZE;
-        long borrowTimeoutMs = DEFAULT_BORROW_TIMEOUT_MS;
+        int maxPoolSize;
+        long borrowTimeoutMs;
         try {
+            // 1) 先加载随包默认连接池配置（db.pool.properties），让池参数有明确的配置文件来源
+            loadPoolDefaults();
+            // 2) 再加载部署配置（db.properties 或 -Dscriptbooking.config 外部文件），同名键覆盖默认值
             String externalPath = System.getProperty("scriptbooking.config");
             try (InputStream input = externalPath == null
                     ? Database.class.getClassLoader().getResourceAsStream("db.properties")
@@ -66,9 +70,10 @@ public final class Database {
                     PROPERTIES.load(input);
                 }
             }
+            // 3) 环境变量优先级最高，由 value() 统一处理
             Class.forName(value("DB_DRIVER", "db.driver", "com.mysql.cj.jdbc.Driver"));
-            maxPoolSize = positiveInt(value("DB_POOL_MAX", "db.pool.max", String.valueOf(DEFAULT_MAX_POOL_SIZE)), DEFAULT_MAX_POOL_SIZE);
-            borrowTimeoutMs = positiveLong(value("DB_POOL_TIMEOUT_MS", "db.pool.timeoutMs", String.valueOf(DEFAULT_BORROW_TIMEOUT_MS)), DEFAULT_BORROW_TIMEOUT_MS);
+            maxPoolSize = positiveInt(value("DB_POOL_MAX", "db.pool.max", "10"), 10);
+            borrowTimeoutMs = positiveLong(value("DB_POOL_TIMEOUT_MS", "db.pool.timeoutMs", "5000"), 5000L);
         } catch (IOException | ClassNotFoundException e) {
             throw new ExceptionInInitializerError(e);
         }
@@ -269,6 +274,15 @@ public final class Database {
     }
 
     // ---------------------------------------------------------------- 配置读取
+
+    /** 读取随包默认连接池参数；文件缺失时不阻断启动，由 value() 的兜底值接管。 */
+    private static void loadPoolDefaults() throws IOException {
+        try (InputStream input = Database.class.getClassLoader().getResourceAsStream(POOL_DEFAULTS_FILE)) {
+            if (input != null) {
+                PROPERTIES.load(input);
+            }
+        }
+    }
 
     private static String value(String envName, String propertyName, String defaultValue) {
         String env = System.getenv(envName);
