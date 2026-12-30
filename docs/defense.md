@@ -5,7 +5,7 @@
 | 项目 | 雾灯剧场 · 剧本杀场次管理与预约系统（`script-booking-system`） |
 | 作者 / 学号 | 张兴利 / 24110741080 |
 | 题目编号 | 以抽题记录为准（答辩开场前核对） |
-| 仓库版本 | 标签 `v1.2`（含第一、二次平台评语整改；首次提交基线 `v1.0`，`https://github.com/ahead234/javaee-cd-2026-24110741080-zhangxingli`） |
+| 仓库版本 | 标签 `v1.3`（含第一、二、三轮平台评语整改；`v1.0` 首次提交，`v1.1` 第一轮整改，`v1.2` 第二轮整改，`https://github.com/ahead234/javaee-cd-2026-24110741080-zhangxingli`） |
 | 对应考核大纲 | 表 4 答辩流程（10 分钟：陈述 3 分钟 + 演示 2 分 20 秒 + 质询 4 分钟）、表 5 评分项 |
 
 ## 0. 答辩资格材料自查
@@ -129,7 +129,8 @@ VALUES
 | 阶段 | 页面/操作 | 预期 | 实测结果 | 截图 |
 | --- | --- | --- | --- | --- |
 | 改期前 | `player` → 我的预约 → 预约详情 | 状态 `CONFIRMED`，有「申请改期」按钮，无改期记录；场次 `2027-01-05 14:00` | 与预期一致 | `screenshots/07-booking-before-reschedule.png` |
-| 选择目标场次 | 详情点「申请改期」→ 候选列表 | 只列同剧本其他开放场次，显示剩余改期次数 1 次 | 仅 `SS-20270108-01`，剩余 6 位、剩余改期次数 1 次 | `screenshots/08-reschedule-form.png` |
+| 进入改期页 | 详情点「申请改期」→ 候选列表 | 只列同剧本其他开放场次，显示剩余改期次数 1 次 | 仅 `SS-20270108-01`，剩余 6 位、剩余改期次数 1 次 | `screenshots/08-reschedule-form.png` |
+| 选择目标场次 | 在候选列表单选 `SS-20270108-01`（尚未提交） | 单选按钮选中目标场次，页面回显场次时间/房间/剩余 6 位 | 选中态正确（单选圆点已选中），仍停留改期页 | `screenshots/08b-reschedule-selected.png` |
 | 提交改期 | 选中目标场次 → 确认改期（事务：原场次 −2、目标 +2、改预约、写日志） | 仍为 `CONFIRMED`；场次变为 `2027-01-08 19:00`；显示“已改期 1 次”；「申请改期」入口消失 | 提示“改期成功，新的场次与名额已生效”；`reschedule_count=1`、`session_id=8`；原场次 `booked_count 4→2`、目标 `0→2`；操作日志 `BOOKING_RESCHEDULE` 1 条 | `screenshots/09-booking-after-reschedule.png` |
 | 二次改期 | 再次访问 `/bookings/reschedule?id=1` | 被拒绝，不产生第二次改期 | 跳回详情并提示“该预约当前不可改期：仅已确认、未改期且距开演 2 小时以上的预约可以改期”；数据库 `reschedule_count` 仍为 1 | `screenshots/10-reschedule-second-attempt.png` |
 | 后台核对 | `manager` → 预约管理 → `BK202610290001` | 后台显示改期后的场次时间，状态 `CONFIRMED` | 列表显示 `2027-01-08 19:00`、`SS-20270108-01`；详情页可现场登记到店 | `screenshots/13-admin-bookings.png`、`screenshots/14-admin-booking-detail.png` |
@@ -140,9 +141,13 @@ VALUES
 
 <img src="screenshots/08-reschedule-form.png" alt="改期候选场次：仅同剧本 SS-20270108-01" width="720">
 
+<img src="screenshots/08b-reschedule-selected.png" alt="已选中目标场次 SS-20270108-01，待点击确认改期" width="720">
+
 <img src="screenshots/09-booking-after-reschedule.png" alt="改期成功：场次变更、已改期 1 次、入口消失" width="720">
 
 <img src="screenshots/10-reschedule-second-attempt.png" alt="二次改期被拦截提示" width="720">
+
+> 连续操作序列：**07 改期前 → 08 进入改期页 → 08b 选中目标场次 → 09 提交成功 → 10 二次改期被拦截**，全部来自同一套演示数据、同一次会话链路的真实页面。`08b` 于 2026-12-30 15:15 在修订分支 `fix/review-round3` 构建的 WAR 上补拍；同一轮复拍的改期成功页与仓库已有 `09-booking-after-reschedule.png` 的 MD5 完全一致（`f0ee078f99ca743c89ac5090110ffaf8`），说明页面渲染可复现。
 
 **状态转换实测（staff 账号，预约 `BK202610300001` / id=3）**：
 
@@ -182,6 +187,31 @@ VALUES
 | RS-08 | 目标场次已有该用户的有效预约 | 提交改期 | 拒绝“您在目标场次已有有效预约”；并发下由 `active_user_session` 唯一键兜底并转为同样提示 | 代码核对（`activeExists` + `SQLIntegrityConstraintViolationException`） |
 | RS-09 | 改期事务中任一步失败（如并发变更状态） | 提交改期 | 整体回滚：原场次名额不释放、目标名额不占用、预约不变；提示“预约状态已变化，请刷新后重试”或“改期失败，请稍后重试” | 代码核对（`setAutoCommit(false)` + `rollback` + 条件 UPDATE） |
 | RS-10 | 两笔反向改期并发 | 同时互改 | 按场次 id 升序 `FOR UPDATE` 加锁，避免死锁；最多一笔成功，另一笔按规则拒绝或回滚 | 代码核对（`Math.min` / `Math.max` 锁序） |
+| RS-11* | **原场次已满**（`booked_count = capacity = 2`），预约 `BK-R3-A`（2 人）改出 | 改到同剧本空场 `SS-R3-A-TGT` | 成功：原场次 `booked_count 2→0`（释放 2 位）、目标 `0→2`、`session_id → 102`、`reschedule_count 0→1`、日志 `BOOKING_RESCHEDULE` 1 条 | 2026-12-30 页面 POST 实测 + 数据库核对（`docs/iteration-log.md` 5.5 节） |
+| RS-12* | 目标场次余位不足：`SS-R3-B-FULL` 容量 6 / 已约 5（**仅剩 1 位**），本单 2 人 | 改期页候选灰显，直接 POST 该场次 | 候选行灰显并标“仅剩 1 位”；直接 POST 被拒，提示“目标场次仅剩 1 位，少于本单人数”；双方名额与预约状态不变 | 2026-12-30 页面 GET 候选 + 直接 POST 实测（同上） |
+| RS-13* | **改期到过去时间**：目标场次 `SS-R3-C1-PAST` 时间 `2026-12-20 19:00`（当前时间已过，状态仍 `OPEN`） | 直接 POST 该目标场次 | 被拒，提示“目标场次当前不可预约”；预约仍挂原场次、目标 `booked_count` 不变 | 2026-12-30 直接 POST 实测（同上） |
+| RS-14* | 原场次距开演不足 2 小时：`SS-R3-C2-NEAR` 开始时间为 `NOW()+1 小时` | 访问改期页 / 直接 POST 改期 | 改期页被预检拦截“该预约当前不可改期…”；直接 POST 由 Service 拒绝并提示“开演前 2 小时内不可改期，如需调整请联系门店”；不产生任何数据变更 | 2026-12-30 直接 POST 实测（同上） |
+| RS-15* | **同一用户重复改期**：`BK-R3-A` 已成功改期 1 次 | 再次直接 POST `/bookings/reschedule`（绕过前端入口） | 被拒，提示“每笔预约仅可改期一次”；`reschedule_count` 保持 1、`session_id` 不再变化、无新日志 | 2026-12-30 直接 POST 实测（同上） |
+| RS-16* | 同一用户在目标场次已有有效预约：`SS-R3-E-TGT` 已有 `BK-R3-E-EXIST` | 将 `BK-R3-E` 改到该场次 | 被拒，提示“您在目标场次已有有效预约”；预约与两侧名额不变 | 2026-12-30 直接 POST 实测（同上） |
+
+> 说明：RS-11 ～ RS-16 为第三轮评语补测项，均在 2026-12-30 独立 Tomcat 9.0.122 + 演示库上通过真实 HTTP 请求完成；`*` 表示已实测。测试夹具 SQL、请求输出与数据库前后对照见 `docs/iteration-log.md` 5.5 节。
+
+### 4.3 房间分页查询测试用例（pageSize 切换与非法输入）
+
+对照实现：`admin/rooms.jsp`（筛选栏 `keyword/status/pageSize`）、`action/AdminRoomAction#list`（`pageNo()` 与 `pageSize` 白名单 10/20/50）、`dao/RoomDao#findPage`（`COUNT(*)` → `Page.clampPage` → `LIMIT ? OFFSET ?`）、`common/pagination.jspf`（翻页保留 `keyword/status/pageSize`）。测试数据：`schema.sql` + `seed.sql` + `demo-screenshot-data.sql`（12 间房）；测试日期 2026-12-30，截图见 `docs/screenshots/`，完整操作记录见 `docs/iteration-log.md` 5.4 节。
+
+| 编号 | 用例 | 输入 / 操作 | 预期行为 | 实测结果 | 截图 |
+| --- | --- | --- | --- | --- | --- |
+| PG-01 | 默认首页 | `GET /admin/rooms` | 默认 `page=1`、`pageSize=10`：返回 10 行、分页“第 1 / 2 页 · 共 12 条”，上一页禁用、下一页可点 | 通过 | `03-rooms-page1.png` |
+| PG-02 | 翻到第 2 页 | 点击「下一页」或 `GET /admin/rooms?page=2` | 返回余下 2 行；文案“第 2 / 2 页 · 共 12 条”；下一页禁用 | 通过 | `04-rooms-page2.png` |
+| PG-03 | 关键词筛选 | `GET /admin/rooms?keyword=推理` | 仅 1 行 R02；结果不足一页不显示分页条 | 通过 | `05-rooms-filter.png` |
+| PG-04 | 筛选无结果 | `GET /admin/rooms?keyword=不存在的房间` | 空态“没有房间记录”，不报错、不显示分页条 | 通过 | `05b-rooms-empty.png` |
+| PG-05 | **切换每页条数** | `GET /admin/rooms?pageSize=20` | 12 行一页展示；下拉框回显“20 条”；`totalPages=1` 不显示分页条 | 通过（12 行、无分页条） | `04b-rooms-page-size20.png` |
+| PG-06 | **非法每页条数** | `GET /admin/rooms?pageSize=99`（以及 `pageSize=0`、`-1`、`abc`、空） | 不在白名单 10/20/50 内的值一律回落 10：第 1 / 2 页 · 共 12 条，下拉回显“10 条”；不报 500 | 通过（`pageSize=99` 回显 10、第 1 / 2 页；其余非法值同一分支 `resolvePageSize()` 回落 10） | — |
+| PG-07 | **页码越界 / 非法页码** | `GET /admin/rooms?page=99`（以及 `page=0`、`-1`、`abc`、空） | 越界/非法页码收敛到合法范围：`page=99` 收敛到最后一页（第 2 / 2 页）并返回 2 行，不出现“第 99 / 2 页”空列表；`0`/负数/非数字归一为第 1 页（`BaseAction.pageNo()` + `Page.clampPage`） | 修复后通过（`page=99` 返回 2 行、第 2 / 2 页） | `04c-rooms-page-out-of-range.png` |
+| PG-08 | 翻页保留筛选条件 | `GET /admin/rooms?keyword=房&pageSize=10` 后点击「下一页」 | 链接同时携带 `page=2`、`keyword=房`、`pageSize=10`；第 2 页关键词框回显“房”、每页仍 10 条 | 通过（URL `?page=2&keyword=%e6%88%bf&pageSize=10`，回显一致） | `04d-rooms-keyword-page2.png` |
+
+> 单元测试对应：`PageTest` 4 个用例（`clampPage(99,10,12)=2`、页码 0/负数归一为 1、空结果固定第 1 页、非法 `pageSize` 回落为 1）；页面用例 PG-01 ～ PG-08 与单测共同覆盖“后端收敛 + 前端回显”。答辩时若被要求现场操作，可用 `manager / 123456` 登录后依次访问上述 URL 演示。
 
 **评委指定操作预案（按大纲“现场执行评委指定操作至少一项”，任选其一二演示）**：
 
@@ -234,8 +264,10 @@ VALUES
 | 可能的问题 | 应答要点 | 可展示证据 |
 | --- | --- | --- |
 | 为什么用 Struts 2 而不是 Spring MVC / Spring Boot？ | 课程基线 Java EE 8 + Tomcat 9；Struts 2 的 Action 映射与拦截器栈能集中做权限/CSRF，比手写 Servlet 少样板；Spring Boot 3 已用 `jakarta.*`，违反基线；权衡写在架构文档第 4 节 | `docs/development-spec.md` 第 4 节 #1/#5 |
+| **为什么固定 Struts 2.5.26？兼容性怎么保证？** | ① 命名空间：2.5.26 使用 `javax.servlet`，与 Servlet 4.0.1 / JSP 2.3.3 / JSTL 1.2 / Tomcat 9.0.122 同一代 API；② JDK：`struts2-core` 2.5.26 及传递依赖（OGNL、FreeMarker 等）均在 JDK 8 运行，`pom.xml` 锁定 `java.version=1.8`；③ 本仓验证：`struts.action.extension=",action"`、`excludePattern=/health.*`、7 套拦截器栈、Action 参数绑定与 JSP 标签均在本机 Tomcat 9.0.122 实测；④ 未选 2.6：OGNL/参数注入默认策略与部分依赖版本有调整，需要回归全部 Action 与拦截器；未选 2.7/Struts 7：已使用 `jakarta.*`，与 Tomcat 9 不兼容；⑤ 风险与后续：2.5.26 版本固定在 `pom.xml`，升级需整体回归，列入后续维护项，不影响课程基线合规 | `pom.xml`（`struts.version=2.5.26`）、`docs/requirements.md` 1.2 节版本对照表、`docs/development-spec.md` 第 4 节选型说明、部署实测 `/health` 200 |
 | 为什么用原生 JDBC 不用 MyBatis/JPA？ | 需要精确控制行锁与事务（`SELECT ... FOR UPDATE`、条件更新、生成列唯一），手写 SQL 每条可解释；ORM 隐式 SQL 不利于并发正确性与课程目标 | 架构文档 #3；`BookingService#create` |
 | `booked_count` 是冗余字段，为什么保留？如何保证一致？ | 余位高频读取与并发下单需要单行原子更新；所有写路径同事务更新 + CHECK 兜底 + 对账脚本；取舍写在数据库文档 4.2 | `docs/database-design.md` 4.2、第 6 节 |
+| 连接池参数为什么不是写死在代码里？现在怎么配置？ | `Database.java` 已改为**零硬编码默认值**：`db.pool.max` / `db.pool.timeoutMs` / `db.pool.validateTimeoutSeconds` 与连接参数全部由 `src/main/resources/db.pool.properties` 提供，可用 `db.properties` / `-Dscriptbooking.config` 外部文件或 `DB_POOL_MAX` 等环境变量覆盖；缺失或非法（非数字、≤0）在类加载阶段快速失败并提示配置键。前两轮评语后已在提交 `ce5147b` 外置初版，第三轮又移除了代码内剩余的默认值并把连接参数一并纳入配置（提交见 `docs/iteration-log.md` 第 10 节） | `src/main/java/com/example/scriptbooking/util/Database.java`、`src/main/resources/db.pool.properties`、`docs/development-spec.md` 5.7 节、`docs/known-limitations.md` 第 8 条 |
 | 为什么登录限流放内存？多实例怎么办？ | 单实例教学部署，内存计数零依赖且锁定期不查库；多实例按实例独立，已在已知限制声明，生产可换 Redis 或网关限流 | `util/LoginThrottle`、已知限制第 9 条 |
 | 新增一类业务要改多少处？ | 以主题管理为例约 10 处：SQL 1、model/dao/service/action 4、`struts.xml` 1、JSP 2～3、导航片段 1、文档；认证/授权/CSRF/分页/日志等横切复用，不用改 | 架构文档第 6 节 |
 | 分层有没有跨层调用？ | 前台目录只读查询由 Action 调 DAO（无规则/事务，已在架构文档说明）；写操作全部经 Service；DAO 不控制事务；JSP 不含 SQL | 架构文档 2.1、6 |
@@ -254,17 +286,49 @@ VALUES
 | 条件唯一预约怎么实现的？ | 生成列 `active_user_session`：有效状态拼接 `userId:sessionId`，否则 NULL；唯一索引允许多个 NULL；服务层再查一次给提示 | `schema.sql` |
 | 数据库时间/金额怎么处理？ | 时区统一 `Asia/Shanghai`；金额 `DECIMAL(10,2)` 不用浮点；时间条件在 Service 用 `LocalDateTime` 比较 | 架构文档 5.6、`schema.sql` |
 
-### 6.4 测试结论
+### 6.4 调用链专项（JSP 表单 → Struts Action → Service → DAO）
+
+> 回应第三轮评语答辩准备第 2 条：评委会要求讲清“从 JSP 表单提交到 Struts Action 再到 DAO 的完整流程”，特别是**分页参数传递**和**异常处理路径**。以下两条链路均可打开对应文件逐行讲解；完整表格另见 `docs/development-spec.md` 5.9 节。
+
+**链路一：分页查询（GET `/admin/rooms?keyword=房&pageSize=10&page=2`）**
+
+| 环节 | 代码位置 | 参数/数据如何流动 | 异常/边界如何处理 |
+| --- | --- | --- | --- |
+| ① 页面表单 | `views/admin/rooms.jsp` `<form method="get" action=".../admin/rooms">` | 表单字段 `keyword`、`status`、`pageSize` 随 GET 提交；分页条 `common/pagination.jspf` 用 `<c:url>` 生成上一页/下一页链接并携带 `page`、`keyword`、`status`、`pageSize`（`pageSize` 取归一后的 `selectedPageSize`） | 关键词、状态、每页条数在页面回显；非法 `pageSize` 回显为 10 |
+| ② 过滤器/拦截器 | `SecurityFilter` → `struts.xml` `managementStack` 的 `AuthInterceptor` | 请求进入 Struts 前完成 UTF-8 编码与安全头；拦截器校验登录与角色（ADMIN/MANAGER/STAFF/VIEWER） | 未登录 → 302 `/login`（记录回跳）；角色不足 → 403 `error/403.jsp` |
+| ③ Action 绑定与收敛 | `AdminRoomAction`：`setKeyword`、`setStatus`、`setPageSize(String)`；`BaseAction`：`setPage(String)`、`pageNo()` | `pageNo()` 把 `page` 解析为 `1..100000`（空、非数字、≤0 均归一为 1）；`resolvePageSize()` 把 `pageSize` 解析为白名单 10/20/50（空、`0`、负数、`99`、`abc` 均回落 10）；`getSelectedPageSize()` 供 JSP 回显 | **`page`/`pageSize` 按 String 绑定**，避免 `?page=abc` 触发 Struts 类型转换异常返回 500；实测 `?page=abc`、`?pageSize=abc` 均 200 并回落默认值 |
+| ④ 调 DAO | `AdminRoomAction#list()` → `RoomDao#findPage(keyword, status, pageNo(), resolvePageSize())` | 四个参数原样传入；DAO 内 `value()` 把 null/空白归一为空串 | — |
+| ⑤ DAO 两段查询 | `RoomDao#findPage` | 第一段 `SELECT COUNT(*) ... WHERE (?='' OR room_name LIKE CONCAT('%',?,'%') OR room_code LIKE CONCAT('%',?,'%')) AND (?='' OR status=?)`，`bindFilter` 依次绑定 4 个占位符；第二段 `Page.clampPage(page, pageSize, total)` 收敛页码后 `LIMIT ? OFFSET ?`，`bindFilter` 返回下一个下标 `next`，再 `setInt(next,pageSize)`、`setInt(next+1,(currentPage-1)*pageSize)` | 全部 `PreparedStatement` 占位符，无拼串；`page=99` 收敛到最后一页；`SQLException` → `DbErrors.fail("查询房间列表失败", e)` 转中文提示的 `BusinessException` |
+| ⑥ 回填视图 | `AdminRoomAction.result = Page<Room>` → `rooms.jsp` | `<c:forEach items="${result.items}">` 输出当前页记录；`pagination.jspf` 读取 `result.page/totalPages/total/hasPrevious/hasNext` 渲染“第 X / Y 页 · 共 Z 条” | 空结果显示空态；`totalPages <= 1` 不渲染分页条 |
+
+**链路二：表单 POST（以房间保存 POST `/admin/rooms/save` 为例，改期同构）**
+
+1. **JSP**：`views/admin/room-form.jsp` 的 `<form method="post">` 携带隐藏域 `csrfToken=${sessionScope.csrfToken}` 与字段 `roomCode/roomName/capacity/location/status/note`；剧本封面上传表单额外设置 `enctype="multipart/form-data"`（`managerUploadStack` 限制单文件 ≤ 2MB、仅图片类型）。
+2. **安全与拦截**：`SecurityFilter` 设置编码与安全头 → `AuthInterceptor`：未登录返回 `login`（302 `/login`）；角色不足返回 `forbidden`（403）；POST 缺少/伪造 `csrfToken` 以恒定时间比较失败 → 403；Action 内 `isPost()` 再兜底，GET 调写接口 → 405。
+3. **Struts 参数绑定 → Action**：Struts 按参数名调用 `AdminRoomAction.setXxx(...)`，方法 `save` 被调用 → `AdminRoomAction#save()` 组装 `Room`，调用 `roomService.save(room, currentUser(), clientIp())`。
+4. **Service 校验与写库**：`RoomService#save` 先 `validate()`（`Validators.required`、`Validators.range(capacity, 2, 30)`、`Validators.oneOf(status, ...)`），再 `RoomDao.codeExists/nameExists` 判重；编辑时强制保留原编号与名称并 `ensureNoUnfinishedSession` 校验未结束排期；随后 `roomDao.insert/update`，最后 `logDao.insert(...)` 写 `ROOM_CREATE`/`ROOM_UPDATE` 操作日志。
+5. **DAO**：`try (Connection c = Database.getConnection())` 从连接池借连接，`PreparedStatement` 执行，`ResultSet` 映射为 `Room`；连接关闭时由代理归还并回滚未提交事务。`SQLException` 经 `DbErrors.fail(...)` 转成中文提示的 `BusinessException`。
+6. **结果与异常分支**：
+   - 成功：`flash("success","房间保存成功")` + `redirectTo("/admin/rooms/form?id="+id)` → `struts.xml` 的 `redirect` 结果 302 跳转（PRG 模式，防刷新重复提交）；
+   - 业务异常 `BusinessException`（校验失败/重名/排期未结束/数据库可读错误）：`save()` 内 `catch` → `setError(e.getMessage())`、回填 `room`，返回 `input` → 同一 `room-form.jsp` 回显错误并保留已填字段，不落库；
+   - 记录不存在：`notFound()` → HTTP 404；方法不允许：`methodNotAllowed()` → 405；
+   - 未捕获异常：`struts.xml` `global-exception-mappings` 将 `java.lang.Throwable` 映射到 `error` → `error/error.jsp`（不输出堆栈、SQL、路径）。
+7. **改期同构链路（可现场选讲）**：`views/booking/reschedule.jsp`（隐藏 `csrfToken`、`id`，单选 `targetSessionId`）→ `POST /bookings/reschedule` → `playerStack` 校验登录 + CSRF → `BookingAction#reschedule()` → `BookingService#reschedule(bookingId,userId,targetSessionId,ip)`：`setAutoCommit(false)` → 读预约快照并校验归属/状态/次数/同场次 → 按场次 id 升序 `FOR UPDATE` 锁两侧 → 校验 2 小时、同剧本、目标 `OPEN` 且未开演、余位足够、目标无本人有效预约 → 原场次 `-N`、目标 `+N` → `BookingDao#reschedule` 条件 UPDATE（`WHERE id=? AND status='CONFIRMED' AND reschedule_count<1`）→ 写 `BOOKING_RESCHEDULE` 日志 → `commit()`；任一步异常 `rollback()` 并转为 `BusinessException`，Action `catch` 后回到 `input` 表单回显原因（实测拒绝提示见 4.2 节 RS-11 ～ RS-16）。
+
+**一句话版（答辩口头）**：JSP 只负责收集参数和展示，参数名与 Action 的 setter 一一对应（分页就是 `page`、`pageSize`）；Struts 拦截器在进入 Action 前做登录、角色、CSRF；Action 只做参数解析、收敛和转发；业务规则与事务都在 Service；DAO 只做 `PreparedStatement` 与结果映射；业务失败回到表单提示，未预期异常交给全局错误页，不把 SQL 和堆栈暴露给浏览器。
+
+### 6.5 测试结论
 
 | 可能的问题 | 应答要点 | 可展示证据 |
 | --- | --- | --- |
-| 测试做了什么？ | 20 个 JUnit 5 单测（校验、注册、限流、回跳）、JDK 8 构建与字节码核对、基线检索、独立 Tomcat 干净克隆七步部署、`verify.sh` 五项、房间 5 场景、改期 7 条规则页面实测 + 数据库核对 | `docs/test-report.md` 第 3 ～ 10 节 |
-| 哪些没测？为什么？ | 容器路线未实跑（WSL 禁用）；双会话并发压测与 `check_booking_capacity.sql` 输出未记录（答辩前补）；注册页 R-01 ～ R-19 交互用例未逐条留痕；如实列在第 12 节，不计为通过 | `docs/test-report.md` 第 12 节 |
-| 并发/最后一位怎么验证的？ | 目前是代码级保证（行锁 + CHECK + 唯一索引）和改期两侧实测；未做自动化压测，如实说明，答辩前按验收步骤手工执行并补记录 | TC-DAT-05、第 12 节 |
+| 测试做了什么？ | **24 个 JUnit 5 单测（5 个测试类：`ValidatorsTest` 3、`RegistrationValidationTest` 7、`LoginThrottleTest` 5、`WebUtilTest` 5、`PageTest` 4）**、JDK 8 构建与字节码核对、基线检索、独立 Tomcat 干净部署、`verify.sh` 五项、房间分页 8 个页面用例（PG-01 ～ PG-08）、改期 16 个用例（RS-01 ～ RS-16，含第三轮补测的满场/余位不足/过去时间/二次改期等 6 项实机 POST）、数据库前后核对、`check_booking_capacity.sql` 返回空集 | `docs/test-report.md` 第 3 ～ 10 节、`docs/iteration-log.md` 5.4 与 5.5 节 |
+| 哪些没测？为什么？ | 容器路线未实跑（WSL 禁用）；双会话并发压测未自动化执行；注册页 R-01 ～ R-19 交互用例未逐条留痕；`check_booking_capacity.sql` 已在演示库实测返回空集；如实列在第 12 节，不计为通过 | `docs/test-report.md` 第 12 节 |
+| 第三轮评语补测了什么？ | ① 改期边界 6 项：原场次已满改出成功、目标仅剩 1 位被拒、目标为过去时间被拒、原场次距开演 < 2h 被拒、同一预约二次改期被拒、目标已有本人有效预约被拒；② 分页非法输入：`pageSize=99/0/-1/abc` 与 `page=99/0/-5/abc` 全部 200 并回落默认值（同时修复了原先 `page=abc`、`pageSize=abc` 返回 500 的缺陷，记为 BUG-12） | `docs/iteration-log.md` 5.4、5.5、第 10 节；`docs/screenshots/08b-reschedule-selected.png` |
+| 并发/最后一位怎么验证的？ | 目前是代码级保证（行锁 + CHECK + 唯一索引）和改期两侧实测；未做自动化压测，如实说明，并发风险与后续优化写在 `docs/known-limitations.md` 第 13 条，答辩前按验收步骤手工执行并补记录 | TC-DAT-05、`docs/known-limitations.md` 第 13 条、第 12 节 |
 | 搭档部署说明什么？ | 另一台机器（Windows 11 + JDK 11 + Tomcat 9）只凭仓库文档与脚本部署成功、`verify.sh` 五项全过，证明 `DEPLOY.md` 可复现 | `README.md` 配对部署表、`docs/pair-deploy-handoff.md` |
-| 有没有测出过缺陷？ | 有 10 条记录，如 seed 哈希与文档口令不一致、`/health` 404、登录无限流、回跳丢失、README 错位；均已修复并留痕 | `docs/test-report.md` 第 11 节 |
+| 有没有测出过缺陷？ | 有 **12 条**记录（BUG-01 ～ BUG-12），如 seed 哈希与文档口令不一致、`/health` 404、登录无限流、回跳丢失、README 错位、非法分页参数 500 等；均已修复并留痕 | `docs/test-report.md` 第 11 节 |
 
-### 6.5 AI 使用
+### 6.6 AI 使用
 
 | 可能的问题 | 应答要点 |
 | --- | --- |
@@ -273,6 +337,8 @@ VALUES
 | 怎么证明 AI_LOG 和实际提交对得上？ | 按提交时间与 `docs/ai-review.md` 留痕对照：`c9c2eb8`（房间 AI 审查）、`2b2e1d2`（改期 AI 审查）、`f19e052`、`e434719` 等，AI_LOG 所列文件均在仓库可查 |
 | 现场解释一段代码 | 准备讲 `BookingService#reschedule` 或 `validate` 的调用链：Action 参数 → Service 校验/事务 → DAO `PreparedStatement` → 影响行数判断 → 日志；可打开文件逐行讲 |
 | 如果现在让你改一条规则呢？ | 以“改期截止时间从 2 小时改成 4 小时”为例：改 `BookingService` 中的截止时间判断与页面提示（`views/booking/reschedule.jsp`），再到单测或页面复验；规则集中在 Service，改动面小 |
+| `docs/ai-review.md` 到底是什么？评语说“三轮未补充”怎么解释？ | 文件自 `v1.0` 起就在仓库 `docs/ai-review.md`，含房间管理（第一～四节、3.1 对照表）与预约改期（文末、3.2 对照表）两轮审查、5 条基线冲突处置与运行验证；评语可能未取到该文件，可现场打开 GitHub 仓库 `docs/ai-review.md` 或本地文件核对。本轮补充了顶部「文件状态与核查说明」表，便于定位；不存在未完成原因或待补计划 | `docs/ai-review.md`、`README.md` AI 使用声明 |
+| AI_LOG 里预约改期的记录在哪里？ | `AI_LOG.md` 第 2 节 **第 6、7、8 条**均为 `BookingReschedule` 记录（初稿、名额处理错误建议、规则遗漏），第 6 条给出最终实现与草稿的修改要点；第 4.2 节为人工修改记录，`docs/ai-review.md` 3.2 节为逐点对照。本轮在总览表后加了定位说明 | `AI_LOG.md` 第 2 节、`docs/ai-review.md` 3.2 节 |
 
 ## 7. 现场可能被核对的命令与文件
 
