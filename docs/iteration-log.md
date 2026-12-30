@@ -133,6 +133,57 @@
 | PG-08 | 翻页保留筛选条件 | `GET /admin/rooms?keyword=房&pageSize=10` 点击「下一页」 | URL 同时带 `page=2`、`keyword=房`、`pageSize=10`；第 2 页关键词框回显“房”、每页仍为 10 条 | 通过（链接 `/admin/rooms?page=2&keyword=%e6%88%bf&pageSize=10`，回显一致） | `04d-rooms-keyword-page2.png` |
 
 > 单元测试补充：`util/PageTest` 4 个用例覆盖 `clampPage(99,10,12)=2`、页码 0/负数归一、空结果固定第 1 页、非法 `pageSize` 回落为 1；与上述页面用例共同覆盖“后端收敛 + 前端回显”。
+>
+> **第三轮补测（2026-12-30，`fix/review-round3` 构建）**：对 `pageSize` 取 `99`、`0`、`-1`、`abc`，对 `page` 取 `99`、`0`、`-5`、`abc` 逐项请求 `/admin/rooms`：
+> - 修复前：`pageSize=abc` 与 `page=abc` 在 Struts 参数类型转换阶段失败，返回 **500 错误页**（属真实缺陷，记为 BUG-12）；`pageSize=99` 虽回落 10 条，但下拉框无 `selected` 回显。
+> - 修复后：`page` 与 `pageSize` 改为按 String 绑定并防御解析（`BaseAction#pageNo`、`AdminRoomAction#resolvePageSize`），页面下拉框改用归一后的 `selectedPageSize`；上述 8 个非法请求全部返回 **200**，`pageSize=99/0/-1/abc` 结果均为 10 行、分页“第 1 / 2 页 · 共 12 条”、下拉回显 `10`；`page=99` 为第 2 / 2 页 2 行，`page=0/-5/abc` 为第 1 页 10 行。逐项 JSON 结果与提交记录见第 10 节。
+
+### 5.5 预约改期边界场景实测记录（RS-11 ～ RS-16，第三轮评语补测）
+
+> 回应第三轮评语功能实现第 2 条：在 `iteration-log.md` 补充“原场次已满 / 改期到过去时间 / 同一用户重复改期”等改期场景的测试记录。实际按 6 个场景执行，覆盖这些情形及相邻边界。
+
+**测试环境**：2026-12-30 15:12 ～ 15:22；分支 `fix/review-round3` 构建的 `target/script-booking-system.war`；独立 Tomcat 9.0.122（端口 18080，上下文 `/script-booking-system`）+ MySQL 9.0.1 演示库 `script_booking_ui`（`schema.sql` + `seed.sql` + `demo-screenshot-data.sql` 初始化后追加夹具）；操作账号 `player / 123456`（`user_id=4`，林小舟）；请求由 Node fetch 按真实页面表单（`csrfToken` + `id` + `targetSessionId`）提交，数据库前后用 `mysql` 客户端核对。
+
+**测试夹具（仅写入演示库 `script_booking_ui`，不修改仓库 `seed.sql`；ID 101 起避免与种子数据冲突）：**
+
+```sql
+-- 场次：101 原场次已满(2/2)、102/103 正常目标、104 来源、105 目标仅剩 1 位(5/6)、
+--       106 来源、107 目标时间在过去(2026-12-20)、108 原场次距开演 1 小时、109/110 用于“目标已有本人预约”
+INSERT INTO play_session (id,session_code,script_id,start_time,end_time,capacity,booked_count,room_name,dm_name,unit_price,status,remark) VALUES
+(101,'SS-R3-A-SRC',2,'2027-01-20 14:00:00','2027-01-20 18:00:00',2,2,'推理二号房','阿远',128.00,'OPEN','R3测试：原场次已满（2/2）'),
+(102,'SS-R3-A-TGT',2,'2027-01-21 19:00:00','2027-01-21 23:00:00',6,0,'推理二号房','阿远',128.00,'OPEN','R3测试：改期目标场次'),
+(103,'SS-R3-A-TGT2',2,'2027-01-22 19:00:00','2027-01-22 23:00:00',6,0,'推理二号房','阿远',128.00,'OPEN','R3测试：二次改期目标'),
+(104,'SS-R3-B-SRC',2,'2027-01-23 14:00:00','2027-01-23 18:00:00',6,0,'推理二号房','阿远',128.00,'OPEN','R3测试：余位不足来源单'),
+(105,'SS-R3-B-FULL',2,'2027-01-24 19:00:00','2027-01-24 23:00:00',6,5,'推理二号房','阿远',128.00,'OPEN','R3测试：目标仅剩1位'),
+(106,'SS-R3-C1-SRC',2,'2027-01-25 14:00:00','2027-01-25 18:00:00',6,0,'推理二号房','阿远',128.00,'OPEN','R3测试：过去时间来源单'),
+(107,'SS-R3-C1-PAST',2,'2026-12-20 19:00:00','2026-12-20 23:00:00',6,0,'推理二号房','阿远',128.00,'OPEN','R3测试：目标场次时间在过去'),
+(108,'SS-R3-C2-NEAR',2,DATE_ADD(NOW(),INTERVAL 1 HOUR),DATE_ADD(NOW(),INTERVAL 5 HOUR),6,0,'推理二号房','阿远',128.00,'OPEN','R3测试：原场次距开演不足2小时'),
+(109,'SS-R3-E-SRC',2,'2027-01-26 14:00:00','2027-01-26 18:00:00',6,0,'推理二号房','阿远',128.00,'OPEN','R3测试：目标已有本人预约来源单'),
+(110,'SS-R3-E-TGT',2,'2027-01-27 19:00:00','2027-01-27 23:00:00',6,2,'推理二号房','阿远',128.00,'OPEN','R3测试：目标已有本人有效预约');
+INSERT INTO booking (id,booking_code,user_id,session_id,party_size,reschedule_count,contact_name,contact_phone,status) VALUES
+(101,'BK-R3-A',4,101,2,0,'林小舟','13800000001','CONFIRMED'),
+(102,'BK-R3-B',4,104,2,0,'林小舟','13800000001','CONFIRMED'),
+(103,'BK-R3-FULLTGT',7,105,5,0,'陈默','13800000002','CONFIRMED'),
+(104,'BK-R3-C1',4,106,2,0,'林小舟','13800000001','CONFIRMED'),
+(105,'BK-R3-C2',4,108,2,0,'林小舟','13800000001','CONFIRMED'),
+(106,'BK-R3-E',4,109,2,0,'林小舟','13800000001','CONFIRMED'),
+(107,'BK-R3-E-EXIST',4,110,2,0,'林小舟','13800000001','CONFIRMED');
+```
+
+**实测结果：**
+
+| 编号 | 场景与请求 | 预期 | 实际响应 | 数据库核对（操作后） | 结论 |
+| --- | --- | --- | --- | --- | --- |
+| RS-11 | **原场次已满**：`BK-R3-A`（id=101，2 人）所在场次 101 容量 2 / 已约 2，POST `id=101&targetSessionId=102` | 允许改出：原场次释放 2 位、目标 +2 | HTTP **302** → `/bookings/detail?id=101`（成功跳转，与截图 09 同一成功路径） | `booking 101: session_id 101→102, reschedule_count 0→1`；`session 101: booked_count 2→0`；`session 102: booked_count 0→2`；日志新增 `BOOKING_RESCHEDULE`：“改期：SS-R3-A-SRC -> SS-R3-A-TGT，人数=2” | 通过 |
+| RS-12 | **目标场次余位不足**：`BK-R3-B`（id=102，2 人）→ 场次 105（容量 6 / 已约 5，仅剩 1 位）；先 GET 改期页，再直接 POST | 候选灰显；POST 被拒 | GET 候选列表 `value=105` 的 radio 带 `disabled`，页面显示“仅剩 1 位”；POST 返回 HTTP **200**，错误提示“**目标场次仅剩 1 位，少于本单人数**” | `booking 102: session_id 仍为 104, reschedule_count=0`；`session 104: 0`、`session 105: 5` 均不变；无新日志 | 通过 |
+| RS-13 | **改期到过去时间（目标场次已过期）**：`BK-R3-C1`（id=104，2 人）→ 场次 107（`start_time=2026-12-20 19:00`，状态 `OPEN`）；直接 POST | 被拒 | HTTP **200**，错误提示“**目标场次当前不可预约**” | `booking 104` 仍挂 106、`reschedule_count=0`；`session 107: booked_count=0` 不变；无新日志 | 通过 |
+| RS-14 | **原场次距开演不足 2 小时**：`BK-R3-C2`（id=105）所在场次 108 开始时间为 `NOW()+1 小时`；访问改期页 + 直接 POST（目标 103） | 入口预检拦截；直接 POST 由 Service 拒绝 | GET `/bookings/reschedule?id=105` → 302 回详情，flash“该预约当前不可改期：仅已确认、未改期且距开演 2 小时以上的预约可以改期”；直接 POST 返回 HTTP **200**，错误提示“**开演前 2 小时内不可改期，如需调整请联系门店**” | `booking 105` 仍挂 108、`reschedule_count=0`；两侧 `booked_count` 不变；无新日志 | 通过 |
+| RS-15 | **同一用户重复改期**：已成功改期 1 次的 `BK-R3-A`（id=101）再次直接 POST `targetSessionId=103`（绕过前端隐藏入口） | 被拒，且与目标是否有余位无关 | HTTP **200**，错误提示“**每笔预约仅可改期一次**” | `booking 101: reschedule_count 仍为 1，session_id 仍为 102`；`session 103: booked_count=0` 不变；`BOOKING_RESCHEDULE` 日志只有 RS-11 产生的那 1 条（entity_id=101） | 通过 |
+| RS-16 | **同一用户在目标场次已有有效预约**：`BK-R3-E`（id=106）→ 场次 110（该场次已有同一用户 `BK-R3-E-EXIST`，有效预约） | 被拒 | HTTP **200**，错误提示“**您在目标场次已有有效预约**” | `booking 106` 仍挂 109、`reschedule_count=0`；`session 110: booked_count=2` 不变；无新日志 | 通过 |
+
+**拒绝路径全量复核（操作后一次查询）：** 上表 5 个被拒请求（RS-12 ～ RS-16）均未改变任何预约状态、场次余位与操作日志；`sys_operation_log` 中 `BOOKING_RESCHEDULE` 仅 2 条：`entity_id=1`（既有演示改期）与 `entity_id=101`（RS-11 成功改期）。说明校验在写库之前完成，失败不落半改数据。
+
+**关联截图序列**：`07-booking-before-reschedule.png → 08-reschedule-form.png → 08b-reschedule-selected.png（第三轮补拍，选中目标场次）→ 09-booking-after-reschedule.png（提交成功）→ 10-reschedule-second-attempt.png（二次访问被拦截）`；补拍时复现的改期成功页与既有 `09` 截图 MD5 一致（`f0ee078f99ca743c89ac5090110ffaf8`）。
 
 ## 6. 闭环统计与遗留项
 
@@ -148,6 +199,8 @@
 1. **上传封面目录外置**（R3-13）：当前封面保存在部署目录 `/uploads/covers/`，重部署丢失。规避方式见 `DEPLOY.md` 5.1；根治方案是新增独立读取上传目录的 Servlet，并将存储路径外置为配置项，计划在下一版本实现。
 2. **容器路线验证**（R3-14）：`Dockerfile` / `docker-compose.yml` 已配置，因开发机 WSL 被安全策略禁用无法实跑；在具备 Docker 的环境按 `DEPLOY.md` 附录 B 验证后，再更新 `docs/test-report.md` TC-D-06 的结果。
 3. **答辩前补测**（见测试报告第 12 节）：双会话并发抢最后一位、`check_booking_capacity.sql` 输出、注册页交互抽测；完成后把命令输出补入测试报告，不提前计为通过。
+
+> **平台评语整改闭环（截至第三轮）**：平台第 1 轮 12 条（P1-01～P1-12）、第 2 轮 13 条（P2-01～P2-13）、第 3 轮 14 条（P3-01～P3-14）均已逐条给出落点与验证，分别见第 8、9、10 节。核实为平台侧未见/展示截断的文件类条目以补索引与状态说明处理，不重复改内容；核实为真实缺陷或未彻底整改的条目（如 `Database.java` 残留代码默认值、BUG-12 非法分页参数 500）当轮修改代码并复验。
 
 ## 7. 证据索引
 
@@ -218,3 +271,40 @@
 - 余位对账：`sql/check_booking_capacity.sql` 在演示库执行返回空结果；文档相对链接检查 0 失效；`sql/schema.sql` 9 张表、9 个外键、11 个 CHECK 与文档 2.1 节一致。
 
 **遗留说明**：平台评语中“文件未找到/内容截断”的条目，经核对均存在于 `38a93d7`，本轮以索引、拆分展示、内嵌对照的方式降低复评时的误判概率；如后续平台仍提示某文件“未展示”，优先核对平台抓取的分支/路径与文件大小（例如 `docs/screenshots/` 约 1.1 MB、`DEPLOY.md` 约 22 KB），而不是重复改内容。
+
+## 10. 第三次平台评语整改（2026-12-30，平台第 3 轮评语）
+
+> 平台第三次评语基于提交 `fc39ea7`（标签 `v1.2`），按「需求规格说明书 / 架构与数据库文档 / 功能实现 / 接口一致性 / 安全与架构质量 / AI 使用记录 / 答辩准备」七组共 14 条给出。逐条核查：
+> - **属实并当轮修改**：`Database.java` 池参数“仍为硬编码”——第二轮 `ce5147b` 虽已将 `db.pool.max` / `db.pool.timeoutMs` 迁到 `db.pool.properties`，但代码内仍保留 `DEFAULT_URL`、`DEFAULT_MAX_POOL_SIZE=10`、`DEFAULT_TIMEOUT_MS=5000`、`VALIDATE_TIMEOUT_SECONDS=2` 与 `root` / 空口令兜底，评语按代码核对仍属硬编码，**本轮彻底移除全部代码默认值并把连接参数一并纳入配置文件**；`defense.md` 缺分页用例与截图序列缺“选中目标场次”帧、`iteration-log.md` 缺改期边界实测、`/health` 响应示例缺失、备份权限未写、并发边界未列、`AI_LOG.md` 改期记录定位不直观，均已补。
+> - **核实为平台侧未见/展示截断**：`room` 容量 `CHECK (capacity BETWEEN 2 AND 30)` 在 `sql/schema.sql` 与 `docs/database-design.md` 2.1 节均存在；`RoomDao` / `rooms.jsp` / `AdminRoomAction` 前后端均已用 `pageSize`、无 `limit` 命名；`docs/ai-review.md` 文件实际存在且完整（约 17 KB，含 3.1 / 3.2 两节对照）；`AI_LOG.md` 第 2 节第 6 条即 `BookingReschedule` 记录。上述条目补强索引、拆行与状态说明，不重复改内容。
+> - **本轮新发现并修复的真实缺陷**：`?page=abc`、`?pageSize=abc` 因 `Integer` 参数绑定失败返回 HTTP 500，记为 **BUG-12**；改为 `String` 绑定 + 防御解析，12 个 URL 复测全部 200。
+>
+> 整改在修订分支 `fix/review-round3` 完成，代码 / 部署脚本 / 文档分开提交，`feat`（外置配置、备份权限）与 `fix`（分页缺陷）分开提交。
+
+| # | 评语来源 | 评语要点 | 核查结论 | 整改落点（文件 / 方法 / 截图） | 提交（`type(模块): 描述`）与验证 |
+| --- | --- | --- | --- | --- | --- |
+| P3-01 | 需求 1 | 「1.2 目标」第 5 点已拆行并附版本对照表，解决截断 | **已解决**：V1.3 已将第 5 点拆为 4 条子要点 + 9 行组件版本对照表，本轮复核仍在 | `docs/requirements.md` 1.2 节保留拆行与对照表，第 5 点“持久层”补全连接池全部配置键；文档升 V1.4 | `docs(需求): 补充 Struts 2.5.26 兼容性说明与分页参数口径`；`sed -n '/基线合规/,/^6\./p' docs/requirements.md` 可核对 |
+| P3-02 | 需求 1（建议） | 答辩重点说明 Struts 2.5.26 版本选型的兼容性考量 | 属实；原文档只写版本号，未写“为什么是 2.5.26、为什么不是 2.6/2.7/Struts 7” | `docs/requirements.md` 1.2 节对照表后新增「**Struts 2.5.26 兼容性说明（答辩重点）**」引用块；`docs/development-spec.md` 第 4 节选型表下新增同名说明（`javax.servlet` 命名空间、JDK 8 传递依赖、拦截器栈与 `struts.action.extension` / `excludePattern=/health.*` 在 Tomcat 9.0.122 实测、未选 2.6/2.7 需回归全部 Action 与拦截器配置、2.7/Struts 7 已转 `jakarta.*` 与基线不兼容）；`docs/defense.md` 6.2 增问答“为什么固定 Struts 2.5.26？兼容性怎么保证？” | `docs(需求)`、`docs(架构): 补 Struts 2.5.26 兼容性说明、连接池零默认值与调用链异常路径`、`docs(答辩): 补充分页与改期边界用例、调用链专项与答辩问答` |
+| P3-03 | 架构与数据库 1 | `room` 表 `CHECK (capacity BETWEEN 2 AND 30)` 未体现在「2. 表清单与关系」 | **约束与文档均存在**：`sql/schema.sql` 第 85 行 `CONSTRAINT ck_room_capacity CHECK (capacity BETWEEN 2 AND 30)`；`docs/database-design.md` 表清单与 2.1 节自 V1.3 起已列出，但引用块外的说明不够醒目 | `docs/database-design.md` 表清单 `room` 行「关键约束」改为“**容量业务规则 `CHECK (capacity BETWEEN 2 AND 30)`**”；表清单后新增引用块「**业务规则 · 房间容量（`room.ck_room_capacity`）**」：DDL 原文与中文注释、服务层 `RoomService#validate` 提示“房间容量必须在2到30之间”、核对命令 `grep -n "ck_room_capacity" sql/schema.sql docs/database-design.md`；文档升 V1.4 | `docs(数据库): 补充 room 容量 CHECK 业务规则与连接池配置说明`；`grep -n "ck_room_capacity" sql/schema.sql docs/database-design.md` → 均命中 |
+| P3-04 | 架构与数据库 2 | `Database.java` 连接池参数仍为硬编码（`util/Database.java` 第 28 行），前两轮已建议外置 | **属实（未彻底）**：第二轮 `ce5147b` 已把 `db.pool.max` / `db.pool.timeoutMs` 迁到 `db.pool.properties`，但代码仍保留池上限 10、超时 5000、`DEFAULT_URL`、`root` / 空口令与 `isValid` 2 秒常量兜底，按代码核对仍属硬编码；**前两轮未彻底改掉的原因**：第二轮只把“可调项”搬进配置文件，保留了代码兜底以免旧部署缺文件启动失败，评语与验收标准（代码内不保留默认值）不一致 | `util/Database.java` 删除全部默认常量与连接串字面量：`DEFAULT_URL`、池上限 / 超时常量移除，`VALIDATE_TIMEOUT_SECONDS` 改为从配置读；`loadPoolDefaults()` 先读 `db.pool.properties`，再读 `db.properties` / `-Dscriptbooking.config`，`required()` / `positiveInt()` / `positiveLong()` 校验 `db.driver`、`db.pool.max`、`db.pool.timeoutMs`、`db.pool.validateTimeoutSeconds`，`openPhysical()` 用 `required("DB_URL","db.url")` / `required("DB_USERNAME","db.username")` / `password()`（`db.password` 键必须存在、空串允许）；新增 `borrowTimeoutMs()`、`validateTimeoutSeconds()`；`db.pool.properties` 增 `db.pool.validateTimeoutSeconds=2` 与本地连接默认 `db.driver` / `db.url` / `db.username` / `db.password`；`db.properties.example`、`DEPLOY.md` 第 6 节、`deploy/setenv.bat.template`、`docs/development-spec.md` 5.7、`docs/known-limitations.md` 第 8 条、`docs/database-design.md` 1 节、`docs/requirements.md` 1.2、`README.md`、`docs/final-audit.md` 第 7 节同步 | `feat(数据访问): 连接池与连接参数全部外置到 db.pool.properties 并快速失败`；`mvn -B clean package` 24 用例通过、WAR 17,078,268 字节且含 `WEB-INF/classes/db.pool.properties`；**快速失败实测**（`target/classes` 副本 + JDK 8 运行）：正常 `max=10 timeoutMs=5000 validateSec=2`；删除配置文件 → `缺少随包配置文件 db.pool.properties`；`db.pool.max=abc` / `0` → `配置项 db.pool.max 必须为正整数，当前值: abc/0`；删除 `db.pool.validateTimeoutSeconds` → 同类报错；`DB_POOL_MAX=7` 覆盖后 `max=7`；`grep -n "DEFAULT_URL\|5000\|\"10\"" Database.java` 无命中 |
+| P3-05 | 功能实现 1 | `defense.md` 补充房间分页测试用例（`pageSize` 切换、非法页码输入预期行为） | 属实；`docs/defense.md` 4.2 只有状态机与改期用例，分页用例此前只在 `iteration-log.md` 5.4 节；另实测发现非法 `page` / `pageSize` 返回 500（BUG-12） | `docs/defense.md` 新增 **4.3 房间分页查询测试用例（PG-01～PG-08）**：默认 10 条分页、翻页、筛选、空态、`pageSize=20` 切换、`pageSize=99/0/-1/abc/空` 回落 10 且下拉回显 10、`page=99` 收敛第 2/2 页、`page=0/-5/abc/空` 归一第 1 页、翻页保留 `keyword/pageSize`，每行含操作 / 预期 / 实测 / 截图；代码侧 `BaseAction.page` 与 `AdminRoomAction.pageSize` 由 `Integer` 改 `String` 绑定并防御解析，`rooms.jsp` 用 `selectedPageSize` 回显，`pagination.jspf` 翻页携带 `selectedPageSize`；`docs/test-report.md` TC-F-13 同步 | `fix(分页): 修复非法 page/pageSize 参数触发 500 并统一回显归一值`、`docs(答辩)`、`docs(测试): 同步 BUG-12、改期边界用例与 /health 说明`；修改前 `?page=abc`、`?pageSize=abc` → **HTTP 500**；修改后 12 个 URL 全部 **200**（`pageSize=99/0/-1/abc` → 10 行、第 1/2 页、下拉 10；`page=99` → 2 行、第 2/2 页；`page=0/-5/abc` → 第 1 页 10 行），见 5.4 节第三轮补测 |
+| P3-06 | 功能实现 2 | `iteration-log.md` 补充改期测试记录：原场次已满、改期到过去时间、同一用户重复改期 | 属实；5.4 节只有分页用例，改期边界此前只在 `docs/ai-review.md` 有零散记录 | `docs/iteration-log.md` 新增 **5.5 节「预约改期边界场景实测记录（RS-11 ～ RS-16）」**：测试环境与夹具 SQL（场次 id 101–110、预约 id 101–107）、逐条操作 / 预期 / 实测 / 数据库前后对照，覆盖原场次已满改出（RS-11 成功）、目标仅剩 1 位（RS-12）、目标为过去时间（RS-13）、原场次距开演 <2h（RS-14）、同一用户重复改期（RS-15）、目标场次已有本人有效预约（RS-16），并做拒绝路径全量复核；`docs/defense.md` 4.2 增 RS-11～RS-16 六行；`docs/test-report.md` 增 TC-F-14 | `docs(迭代): 记录第三轮评语整改台账与补测数据`、`docs(答辩)`、`docs(测试)`；实测 6 场景：RS-11 HTTP 302 → `/bookings/detail?id=101`，`booking 101: session_id 101→102、reschedule_count 0→1`，`session 101: 2→0`、`session 102: 0→2`，日志 `BOOKING_RESCHEDULE` 1 条；RS-12～RS-16 全部 HTTP 200 并回显对应中文原因（“目标场次仅剩 1 位，少于本单人数”“目标场次当前不可预约”“开演前 2 小时内不可改期，如需调整请联系门店”“每笔预约仅可改期一次”“您在目标场次已有有效预约”），预约、两侧余位与日志均不变 |
+| P3-07 | 接口一致性 1 | `RoomDao` 分页查询接口与 JSP 参数命名不一致（前端 `pageSize` 后端 `limit`），建议统一为 `pageSize` 并注明 | **代码中已统一为 `pageSize`，不存在 `limit` 分页参数**：`AdminRoomAction` 字段 `pageSize`、`RoomDao.findPage(keyword, page, pageSize)`、`rooms.jsp` 下拉 `name="pageSize"`、`pagination.jspf` 携带 `pageSize`（第二轮 `feat(房间模块)` 起）；仅文档未写明口径 | `docs/routes.md` API-21 参数列改为 `keyword, status, page, pageSize`，响应说明注明 `pageSize` 白名单 10/20/50、非法值回落 10、页码越界收敛、翻页保留 `keyword` 与 `pageSize`；`docs/development-spec.md` 5.8 节补分页参数命名统一说明（`String` 绑定避免类型转换 500、`selectedPageSize` 回显） | `docs(接口): 统一分页参数为 pageSize 并补充 /health 响应示例`、`docs(架构)`；`grep -rn "limit" src/main/java/com/example/scriptbooking/action src/main/java/com/example/scriptbooking/dao/RoomDao.java src/main/webapp/WEB-INF/views` → **0 行** |
+| P3-08 | 接口一致性 2 | `/health` 响应格式未在 `routes.md` 中定义，建议补充响应示例和状态码说明 | 属实；原 API-41 只列字段名、无示例与状态码表，且 `checks.database` 实际为嵌套对象 `{status, costMs, error?}`，文档描述过简 | `docs/routes.md` 修正 API-41 响应字段为 `checks.database.{status, costMs, error}`，并新增 **3.1 节「`/health` 健康检查响应示例与状态码」**：200（正常）与 503（数据库不可用）两段 JSON 示例、状态码与字段约定表（200 / 503 / 404 其他）、字段说明表、`curl --noproxy "*"` 验证命令与实测记录；`docs/test-report.md` TC-E-16 同步 | `docs(接口)`、`docs(测试)`；演示实例 `GET /script-booking-system/health` 实测 HTTP 200，响应 `{"status":"UP","app":"script-booking-system","version":"1.0.0","contextPath":"/script-booking-system","server":"Apache Tomcat/9.0.122","java":"1.8.0_504","uptimeSeconds":406,"time":"2026-12-30 15:25:27+08:00","checks":{"database":{"status":"UP","costMs":1}}}`，结构与文档示例一致 |
+| P3-09 | 安全与架构质量 1 | `deploy/README.md` 补充备份文件权限管控说明（如 600） | 属实；原备份脚本未设 `umask` / `chmod`，文档未写权限要求 | `deploy/backup-uploads.sh`：`set -u` 后加 `umask 077`，新建备份目录 `chmod 700`，`mv` 后 `chmod 600 "$DEST"`，头注释补权限说明；`deploy/backup-uploads.ps1`：压缩后 `icacls $dest /inheritance:r /grant:r "${currentUser}:F"`（失败输出黄色警告）；`deploy/README.md` 新增 **第 4 节「备份文件权限管控（必须遵守）」**（Linux 700/600、`stat -c '%a %U:%G %n'` 核对、执行账号应为运行 Tomcat 的同一账号；Windows `icacls` 核对；说明备份包不含数据库口令），原验证与模板章节顺延为第 5、6 节并更新模板参数行 | `feat(部署): 备份脚本收紧备份目录与备份包权限`、`docs(部署): 补充备份文件权限管控说明与连接池配置项`；Git Bash 实跑 `backup-uploads.sh` 生成备份包成功并可解压恢复；**如实说明**：Windows 文件系统测试机上不保留 POSIX 位（`stat` 仍显示 644/755），Linux 上由 `umask 077` + `chmod 600` 保证 600，文档已注明 |
+| P3-10 | 安全与架构质量 2 | `known-limitations.md` 注明预约余位校验并发问题风险并准备后续优化方案 | 属实；原 12 条限制未单列余位并发校验边界（只在 `test-report.md` TC-DAT-05 提到未做双会话压测） | `docs/known-limitations.md` 新增 **第 13 条「预约余位并发校验的边界与后续优化」**：现有保障（场次按 id 升序 `FOR UPDATE`、`booked_count` 同事务增减、条件 UPDATE、`CHECK (0 <= booked_count <= capacity)`、`uk_booking_active` 生成列唯一索引）；明确“未做双会话自动化并发压测”的事实；后续优化（接入层限流削峰、多实例下连接池参数与 `createdCount()` / `idleCount()` 监控、Redis 分布式锁或消息队列串行化热点场次、异步缓存需重新设计并压测）；`docs/defense.md` 6.2 / 6.5、`docs/test-report.md` 第 13 节、`README.md` 已知限制同步引用 | `docs(已知限制): 注明预约余位并发校验边界与优化方案`；`grep -n "13\." docs/known-limitations.md` 可定位 |
+| P3-11 | AI 使用记录 1 | `AI_LOG.md` 缺 `BookingReschedule` 的 AI 使用记录，需在「2. 使用记录总览」补充 | **记录实际存在**：第 2 节第 6 条即实验五改期记录（最终实现 `BookingService#reschedule`、`BookingDao#reschedule`、`BookingAction#reschedule`、`reschedule.jsp` 与草稿 `docs/ai-draft/BookingReschedule.draft.java`），但原表述压缩在一行、定位不直观 | `AI_LOG.md` 第 2 节第 6 条扩写为“最终实现四文件 + 草稿文件 + 关键修改点（两侧名额同步 `-N/+N`、归属与状态校验、按场次 id 升序行锁、条件 UPDATE、`BOOKING_RESCHEDULE` 日志同事务）+ 指向 `docs/ai-review.md` 3.2 节”；总览表后新增引用块「**BookingReschedule 记录定位**」（第 6、7、8 条均为改期相关记录，不存在缺失） | `docs(AI): 补充 BookingReschedule 使用记录与 ai-review 文件状态说明`；`grep -n "BookingReschedule" AI_LOG.md` 命中第 6 条与定位块 |
+| P3-12 | AI 使用记录 2 | `docs/ai-review.md` 仍未补充（持续三轮未整改） | **文件实际存在且完整**：`docs/ai-review.md`（约 17 KB）含顶部「审查记录总览」、3.1 `RoomDao` 对照、3.2 `BookingReschedule` 对照、基线冲突与运行验证（V1.2 起已补充）；评阅侧疑似未取到更新后内容 | `docs/ai-review.md` 标题改为“AI 辅助代码审查记录（房间管理 RoomDao + 预约改期 BookingReschedule）”，头部列出 3 个 draft 文件；新增 **「文件状态与核查说明（回应第三轮评语 AI 使用记录第 2 条）」** 表（文件位置、内容范围、与 `AI_LOG.md` 的对应关系、第三轮核实结论）；`docs/defense.md` 6.3 增问答“`docs/ai-review.md` 到底是什么？”“`AI_LOG.md` 里预约改期的记录在哪里？” | 同上提交、`docs(答辩)`；`ls -l docs/ai-review.md` → 17,354 字节；`grep -n "^## \|^### " docs/ai-review.md` → 含文件状态核查说明、审查记录总览、3.1、3.2 |
+| P3-13 | 答辩准备 1 | 演示截图缺预约改期流程的完整截图序列（选择场次 → 改期成功的连续操作） | 属实；原序列 `07` 改期前 → `08` 改期表单（未选中）→ `09` 改期成功，缺“已选中目标场次”的中间帧 | 用当前 WAR 在演示库真实环境补拍 `docs/screenshots/08b-reschedule-selected.png`（改期页选中目标场次 `SS-20270108-01`，可见目标场次余位与提交按钮）；复拍 `09` 与既有文件 MD5 一致（`f0ee078f99ca743c89ac5090110ffaf8`）；`docs/screenshots/README.md` 代码版本行与清单新增 `08b`，复现步骤改为 `07 → 08 → 08b → 09 → 10`；`docs/defense.md` 4.1 增“进入改期页 / 选择目标场次”行并内嵌 `08b` 与连续序列说明 | `docs(演示): 新增改期选中目标场次截图并更新截图清单`、`docs(答辩)`；`docs/screenshots/*.png` 共 **21** 张，`08b` 58,616 字节 |
+| P3-14 | 答辩准备 2 | 调用链说明重点准备：JSP 表单提交 → Struts Action → DAO 完整流程，特别是分页参数传递和异常处理路径 | 属实；`docs/defense.md` 原仅架构分层文字说明，无逐级调用链与异常路径 | `docs/defense.md` 新增 **6.4 节「调用链专项：JSP → Struts Action → Service/DAO（分页参数与异常路径）」**：链路一 分页查询 GET 6 步表（`rooms.jsp` 每页下拉 / 翻页链接 → `AdminRoomAction` `String pageSize` 绑定 → `resolvePageSize()` 白名单 10/20/50 回落 → `RoomDao.findPage` → `Page.clampPage` 收敛 → JSP 用 `selectedPageSize` 回显与 `pagination.jspf` 保留参数）；链路二 表单 POST 保存 7 步（隐藏 `csrfToken` → 登录 / 角色 / CSRF 拦截 → Action 绑定 → `RoomService#save` 校验 → `RoomDao` 写入 → 重定向 + flash → 异常与校验失败走 `input` 回显）；改期链路同构说明；每步注明异常分支与实测证据；`docs/development-spec.md` 新增 5.9 节「调用链与异常处理」 | `docs(答辩)`、`docs(架构)`；非法分页 12 个 URL 与改期 RS-12～RS-16 拒绝提示实测与表中异常路径一一对应（见 5.4、5.5 节） |
+
+**本轮验证汇总（2026-12-30）**
+
+- 构建与单测：`JAVA_HOME=<JDK 8> mvn -B clean package` → `Tests run: 24, Failures: 0, Errors: 0, Skipped: 0`，产出 `target/script-booking-system.war`（17,078,268 字节，15:24），`unzip -l` 确认含 `WEB-INF/classes/db.pool.properties` 与 `db.properties.example`；
+- 配置快速失败（JDK 8 直接运行 `Database` 类初始化，使用 `target/classes` 副本）：正常配置 `max=10 timeoutMs=5000 validateSec=2`；删除 `db.pool.properties` → `IOException: 缺少随包配置文件 db.pool.properties（应位于 WEB-INF/classes/ 根目录）`；`db.pool.max=abc` → `IllegalStateException: 配置项 db.pool.max 必须为正整数，当前值: abc`；`db.pool.max=0` → 同类报错（当前值 0）；删除 `db.pool.validateTimeoutSeconds` → 同类报错；`DB_POOL_MAX=7` → `max=7`；
+- 运行验证：独立 Tomcat 9.0.122 实例（端口 18080，上下文 `/script-booking-system`）+ MySQL 9.0.1 演示库 `script_booking_ui`；`GET /script-booking-system/health` → HTTP 200、`status=UP`、`checks.database.status=UP`、`costMs=1`，响应结构与 `docs/routes.md` 3.1 节一致；
+- 改期边界实测：RS-11～RS-16 六个场景全部通过（RS-11 成功路径含数据库前后对照；RS-12～RS-16 拒绝且无副作用），见 5.5 节；
+- 分页非法参数：修复前 `?page=abc`、`?pageSize=abc` 为 HTTP 500（BUG-12）；修复后 12 个 URL 全部 200，越界 / 非法值回落与下拉回显正确，见 5.4 节第三轮补测；
+- 备份权限：Git Bash 下 `deploy/backup-uploads.sh` 生成备份包成功并可解压恢复；Windows 测试机不保留 POSIX 权限位，Linux 上以 `umask 077 + chmod 600` 生效（文档注明）；
+- 截图：`docs/screenshots/` 共 21 张，新增 `08b`（58,616 字节），复拍 `09` 与既有文件 MD5 一致；
+- 一致性与命名：`grep -n "ck_room_capacity" sql/schema.sql docs/database-design.md` 均命中；`grep -rn "limit"`（Action、`RoomDao`、JSP 视图）0 行；`Database.java` 内无默认数值 / 连接串（仅配置文件提供）。
