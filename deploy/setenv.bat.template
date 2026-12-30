@@ -19,11 +19,15 @@ set "HTTP_PORT=8080"
 set "SHUTDOWN_PORT=8005"
 set "HTTPS_PORT=8443"
 
-rem ---- 3. Database: env var > db.properties > code default ----
+rem ---- 3. Database: env var > db.properties > db.pool.properties (code has no defaults) ----
 rem      Keep the password out of the WAR and out of the repository.
 set "DB_URL=jdbc:mysql://localhost:3306/script_booking?useUnicode=true&characterEncoding=UTF-8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true"
 set "DB_USERNAME=root"
 set "DB_PASSWORD=change_me"
+rem      Optional connection pool overrides (defaults in WEB-INF/classes/db.pool.properties):
+rem set "DB_POOL_MAX=10"
+rem set "DB_POOL_TIMEOUT_MS=5000"
+rem set "DB_POOL_VALIDATE_TIMEOUT_SECONDS=2"
 
 rem ---- 4. JVM options: encoding, timezone, heap, ports ----
 set "CATALINA_OPTS=-Xms256m -Xmx512m -Dfile.encoding=UTF-8 -Duser.timezone=Asia/Shanghai -Dhttp.port=%HTTP_PORT% -Dshutdown.port=%SHUTDOWN_PORT% -Dhttps.port=%HTTPS_PORT%"
