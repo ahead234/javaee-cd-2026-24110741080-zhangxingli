@@ -6,8 +6,8 @@
 | 项目类型 | Java EE 课程设计 |
 | 作者 / 学号 | 张兴利 / 24110741080 |
 | 仓库 | `javaee-cd-2026-24110741080-zhangxingli` |
-| 文档版本 | V1.2（2026-12-28，按第一次平台评语补充技术基线版本与基线合规描述） |
-| 技术基线 | Java EE 8（`javax.*`：Servlet 4.0 / JSP 2.3 / JSTL 1.2）+ Struts 2.5.26 + JDBC（MySQL Connector/J 8.x）+ MySQL 8.0 + Tomcat 9.0 + JDK 8 + Maven 3.8+ |
+| 文档版本 | V1.3（2026-12-30，按第二次平台评语重排「基线合规」为多行列表与版本对照表，补 24 个单测口径） |
+| 技术基线 | Java EE 8（`javax.*`：Servlet 4.0 / JSP 2.3 / JSTL 1.2）+ Struts 2.5.26 + JDBC（MySQL Connector/J 8.0.33）+ MySQL 8.0 + Tomcat 9.0 + JDK 8 + Maven 3.8+ |
 
 ### 文档修订记录
 
@@ -18,6 +18,7 @@
 | V1.0 | 2026-11-30 ～ 2026-12-01 | 交付前自查：补充登录限流、登录回跳、健康检查等需求，范围边界与已知限制对齐实现 | `docs/final-audit.md`；提交 `595346b`、`a87ff2c`、`64fba8c` |
 | V1.1 | 2026-12-28 | 按考核大纲重组为正式需求规格说明书：补异常流程与边界场景、需求追踪矩阵、验收标准与实现对应关系 | 课程设计考核大纲；整改见 `docs/iteration-log.md` |
 | V1.2 | 2026-12-28 | 按第一次平台评语补全技术基线各组件版本号（Struts 2.5.26 等），展开「基线合规」目标，补验收标准第 9 条的核对项 | 平台第一次评语（需求规格说明书第 1、2 条）；见 `docs/iteration-log.md` 第 8 节 |
+| V1.3 | 2026-12-30 | 将「1.2 目标」第 5 点基线合规由长句拆为多行要点并附组件版本对照表（避免长段落被展示截断）；补连接池参数外置说明；验收标准第 7 条单测数由 20 改为 24 | 平台第二次评语（需求规格说明书第 1 条）；见 `docs/iteration-log.md` 第 9 节 |
 
 > 版本演化依据原仓库真实提交记录整理，未改写历史结论；V1.1 仅补充文档结构、异常流程与追踪关系，不改变既有业务规则。
 
@@ -35,7 +36,25 @@
 2. **预约可管**：玩家在线选场次下单，余位实时准确；支持本人取消与一次改期，名额变化与预约状态在同一事务内完成。
 3. **流程闭环**：预约 → 到店核销 → 完成 → 评价 → 审核，全流程状态机可追溯。
 4. **管理有据**：后台提供数据报表、操作日志与用户启停，关键写操作留痕。
-5. **基线合规**：技术栈固定为 Java EE 8（`javax.servlet.*`、JSP 2.3、JSTL 1.2）+ Struts 2.5.26 + 原生 JDBC（仅 `PreparedStatement`，连接由 `util/Database.java` 内置轻量连接池统一管理）+ MySQL 8.0（`utf8mb4`）+ Tomcat 9.0 + JDK 8，使用 Maven 3.8+ 构建并产出 WAR 包；不引入 Spring Boot / Spring / MyBatis / JPA 等替代框架，不使用 `jakarta.*` 命名空间，不升级到 Jakarta EE 9+ 或 Tomcat 10+，前端不依赖 CDN 与外部服务。各组件版本与 [README.md](../README.md) 「技术栈」表保持一致。
+5. **基线合规**：技术栈固定为 Java EE 8 体系，不使用 Spring Boot / Spring / MyBatis / JPA，不升级到 Jakarta EE 9+ / Tomcat 10+，前端不依赖 CDN：
+   - **运行时与容器**：JDK 8、Tomcat 9.0.x（Servlet 4.0 / JSP 2.3，`javax.servlet.*`）；
+   - **Web 与视图**：Struts 2.5.26 + JSP 2.3 + JSTL 1.2 + EL（URI 使用 `http://java.sun.com/jsp/jstl/...`，禁止 `jakarta.tags.*`）；
+   - **持久层**：原生 JDBC，仅使用 `PreparedStatement`；连接由 `util/Database.java` 内置轻量连接池统一管理，池参数来自 `src/main/resources/db.pool.properties`（`db.pool.max` / `db.pool.timeoutMs`），可用 `db.properties` 或环境变量覆盖；
+   - **数据库**：MySQL 8.0（`utf8mb4`），Connector/J 8.0.33；
+   - **构建**：Maven 3.8+，`mvn clean package` 产出 `target/script-booking-system.war`。
+   各组件版本与 [README.md](../README.md)「技术栈」表保持一致，对照明细见下表：
+
+| 组件 | 版本 / 坐标 | 约束与核对点 |
+| --- | --- | --- |
+| Java | JDK 8（`1.8`，本机验证 1.8.0_504） | `pom.xml` 中 `java.version=1.8`；禁止 Java 9+ 语法与 `var` |
+| Servlet / JSP | `javax.servlet-api 4.0.1`、`javax.servlet.jsp-api 2.3.3` | `javax.servlet.*` 命名空间，Tomcat 9 提供 |
+| JSTL | `javax.servlet:jstl 1.2` | JSP 中 URI 为 `http://java.sun.com/jsp/jstl/core` 与 `.../functions` |
+| Struts 2 | `org.apache.struts:struts2-core 2.5.26` | `struts.xml` 中 `struts.action.extension=",action"`，默认空扩展名 |
+| JDBC 驱动 | `com.mysql:mysql-connector-j 8.0.33` | 仅通过 `util/Database.getConnection()` 获取连接 |
+| 数据库 | MySQL 8.0，`utf8mb4` / `utf8mb4_0900_ai_ci` | 9 张表，CHECK 约束见 `docs/database-design.md` |
+| 容器 | Tomcat 9.0.x（本机验证 9.0.122） | 禁止 Tomcat 10+（Servlet 5+ 已改用 `jakarta.*`） |
+| 构建 | Maven 3.8+（本机验证 3.9.14） | `maven-war-plugin` 产出 `script-booking-system.war` |
+| 连接池配置 | `db.pool.properties`（随包）+ `db.properties` / 环境变量 | 禁止在代码中硬编码部署环境的连接与池参数 |
 
 ### 1.3 范围
 
@@ -294,6 +313,6 @@ V1.0 面向单门店，包含前台（浏览、注册登录、预约、改期、
 | 4 | 排期规则生效（房间检修、时间冲突、容量、停用剧本） | 后台表单直接提交（含绕过前端 POST）均被服务端拒绝并提示 |
 | 5 | 预约状态机与评价闭环正确 | 到店/未到店/完成时间条件、一单一评、仅 `PENDING` 可改、审核后公开展示 |
 | 6 | 权限与越权防护 | 不同角色访问越权路由返回 403/跳转；他人预约、评价操作被拒绝 |
-| 7 | 单元测试通过 | `mvn clean package`：20 个用例全部通过，产出 WAR |
+| 7 | 单元测试通过 | `mvn clean package`：24 个用例全部通过（校验规则 3、注册校验 7、登录限流 5、回跳白名单 5、分页边界 4），产出 WAR |
 | 8 | 部署与健康检查通过 | 按 `DEPLOY.md` 独立部署；`deploy/verify.sh` 五项全过；`/health` 返回 `status=UP`、`database=UP` |
 | 9 | 基线合规 | 源码与配置检索 `jakarta`、`tomcat-10`、`spring-boot` 命中为 0；`pom.xml` 中 `struts2-core` 版本为 `2.5.26`、`javax.servlet-api` 为 `javax` 坐标；`mvn clean package` 在 JDK 8 下通过 |
