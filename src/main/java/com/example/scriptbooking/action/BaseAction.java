@@ -29,7 +29,12 @@ public abstract class BaseAction extends ActionSupport implements Preparable {
     private String error;
     private String flashMessage;
     private String flashType;
-    private Integer page;
+    /**
+     * 请求参数 page 按字符串绑定，在 pageNo() 内做防御性解析：
+     * 使用 Integer 字段时，?page=abc 会在 Struts 类型转换阶段失败并返回 500 错误页；
+     * 改为 String 接收后，非数字、空串、越界值一律归一为合法页码（缺省 1）。
+     */
+    private String page;
 
     /**
      * 在参数绑定之前执行：准备 CSRF 令牌，并把上一个请求留下的提示消息取到当前 Action。
@@ -128,9 +133,17 @@ public abstract class BaseAction extends ActionSupport implements Preparable {
         return value;
     }
 
-    /** 与服务端原有的分页参数规则保持一致：缺省 1，范围 1~100000。 */
+    /** 与服务端原有的分页参数规则保持一致：缺省 1，范围 1~100000；非数字等非法输入同样回落 1，不抛异常。 */
     protected int pageNo() {
-        return page == null ? 1 : Math.max(1, Math.min(100000, page));
+        if (page == null) {
+            return 1;
+        }
+        try {
+            int parsed = Integer.parseInt(page.trim());
+            return Math.max(1, Math.min(100000, parsed));
+        } catch (NumberFormatException e) {
+            return 1;
+        }
     }
 
     /** 解析表单提交的 datetime-local 值。 */
@@ -180,11 +193,11 @@ public abstract class BaseAction extends ActionSupport implements Preparable {
         return flashType;
     }
 
-    public Integer getPage() {
+    public String getPage() {
         return page;
     }
 
-    public void setPage(Integer page) {
+    public void setPage(String page) {
         this.page = page;
     }
 }

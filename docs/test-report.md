@@ -3,9 +3,9 @@
 | 项 | 内容 |
 | --- | --- |
 | 被测系统 | 雾灯剧场 · 剧本杀场次管理与预约系统（`script-booking-system`） |
-| 版本 / 提交 | v1.2（标签 `v1.1` 起含两次平台评语整改；本报告 V2.1 对应 `v1.2`，提交见仓库 `git log`） |
+| 版本 / 提交 | v1.3（标签 `v1.1` 起含三次平台评语整改；本报告 V2.2 对应 `v1.3`，提交见仓库 `git log`） |
 | 作者 / 学号 | 张兴利 / 24110741080 |
-| 文档版本 | V2.1（2026-12-30，补分页边界 4 个单测与分页页面实测、更新余位对账执行结果） |
+| 文档版本 | V2.2（2026-12-30，补第三轮：非法分页参数 BUG-12 修复前后对比、改期边界 RS-11～RS-16 实测、连接池配置零默认值） |
 | 关联文档 | [需求规格说明书](requirements.md)、[接口清单](routes.md)、[部署手册](../DEPLOY.md)、[交付前审查记录](final-audit.md)、[AI 审查记录](ai-review.md) |
 
 ### 文档修订记录
@@ -17,6 +17,8 @@
 | V1.2 | 2026-12-01 | 补配对部署：搭档在 Windows 11 + JDK 11 + Tomcat 9 独立部署成功，`deploy/verify.sh` 五项全过、退出码 0 | [pair-deploy-handoff.md](pair-deploy-handoff.md)、提交 `1598c53` |
 | V2.0 | 2026-12-28 | 按考核大纲重整：补测试环境与策略、用例编号、必备功能覆盖矩阵、异常/权限/数据一致性用例、缺陷记录与未执行项，保留历史结论不改写 | 考核大纲环节四；整改见 [iteration-log.md](iteration-log.md) |
 | V2.1 | 2026-12-30 | 补 `PageTest` 4 个分页边界单测（单测总数 24）、房间分页页面实测 PG-01～PG-08 与越界页码缺陷 BUG-11、余位对账在演示库实际返回空集；其余历史结论不改写 | 平台第二次评语（可演示性第 1 条、提交过程第 2 条）；见 `docs/iteration-log.md` 第 9 节、`docs/screenshots/README.md` |
+
+| V2.2 | 2026-12-30 | 第三轮评语整改：`BaseAction.page` / `AdminRoomAction.pageSize` 改字符串绑定并防御解析，修复 `?page=abc`、`?pageSize=abc` 返回 500 的真实缺陷（BUG-12，复测 12 个 URL 全部 200）；新增改期边界实测 TC-F-14（RS-11～RS-16：原场次已满改出、目标仅剩 1 位、过去时间、原场次 <2h、二次改期、目标已有本人预约）；`/health` 响应示例与 503 说明补入 `routes.md`；连接池参数代码零默认值；截图增至 21 张（新增 `08b`）。历史结论不改写 | 平台第三次评语；见 `docs/iteration-log.md` 5.4、5.5、第 10 节 |
 
 > 原则：本报告中“通过”的结论必须对应可复现的命令、脚本输出或页面/数据库实测；“未执行”的项目如实列出，不用设计推断代替测试结果。
 
@@ -41,7 +43,7 @@
 | 构建与产物 | `mvn clean package`、`javap` | WAR 打包成功、字节码 major 52 | 构建日志、WAR 文件 |
 | 部署验证 | 干净克隆 + 独立 Tomcat 9 实例 + `deploy/verify.sh` | 健康检查、应用与数据库状态、登录页、静态资源 | 脚本输出、退出码 0 |
 | 配对部署 | 搭档按 `DEPLOY.md` 独立部署 | 文档可复现性 | 交接单回执 |
-| 页面实测 | 浏览器操作 + 数据库核对 | 房间管理 5 个场景、房间分页 PG-01～PG-08、改期 7 条规则与状态机、登录/权限等 | ai-review 运行验证表、`docs/screenshots/` 20 张真实截图、数据库查询 |
+| 页面实测 | 浏览器操作 + 数据库核对 | 房间管理 5 个场景、房间分页 PG-01～PG-08（含非法 `pageSize`/`page`）、改期 16 条规则用例（RS-01～RS-16）、登录/权限等 | ai-review 运行验证表、`docs/screenshots/` 21 张真实截图、数据库查询 |
 | 代码级核验 | 逐条对照实现 | 事务、行锁、CSRF、越权、状态机、预编译语句 | 源码位置与说明 |
 | 页面回归清单 | 用例设计（待/可复跑） | 注册页 19 条交互（`docs/register-test-cases.md`） | 用例清单 |
 
@@ -146,7 +148,8 @@
 | TC-F-10 | 接待核销 | 店员对 `CONFIRMED` 预约执行到店；对已 `CHECKED_IN` 且场次结束的预约执行完成；开演后对 `CONFIRMED` 执行未到店 | 状态按状态机流转，`booked_count` 同事务更新 | 通过 | 代码核验（`BookingService#changeStatus`） |
 | TC-F-11 | 评价审核 | 管理员将待审核评价发布/隐藏，不填原因提交 | 缺原因被拒；成功记录审核人与时间；公开页只显示已发布 | 通过 | 代码核验（`AdminReviewAction`、`ReviewService#moderate`） |
 | TC-F-12 | 用户与日志 | 管理员禁用 `disabled` 演示账号，该账号登录；管理员尝试禁用自己 | 被禁用账号无法登录；自禁用被拒；关键操作在 `/admin/logs` 可查 | 通过 | 页面实测（演示账号用于验证拦截）+ 代码核验 |
-| TC-F-13 | 房间分页交互 | 12 间房下访问 `/admin/rooms`、`?page=2`、`?pageSize=20`、`?page=99`、`?keyword=推理`、`?keyword=房&pageSize=10` 翻页等 | 默认 10 条/页分 2 页；第 2 页 2 行；每页 20 条一页且无分页条；越界页码收敛第 2 页；筛选/空态正确；翻页保留 keyword/pageSize | 通过 | 页面实测（2026-12-30，`docs/iteration-log.md` 5.4 节 PG-01～PG-08，截图 `03/04/04b/04c/04d/05/05b`）+ `PageTest` |
+| TC-F-13 | 房间分页交互 | 12 间房下访问 `/admin/rooms`、`?page=2`、`?pageSize=20`、`?page=99`、`?keyword=推理`、`?keyword=房&pageSize=10` 翻页等；以及非法输入 `?pageSize=99/0/-1/abc/空`、`?page=99/0/-5/abc/空` | 默认 10 条/页分 2 页；第 2 页 2 行；每页 20 条一页且无分页条；越界页码收敛第 2 页；非法 `pageSize` 回落 10 且下拉回显 10；非法 `page` 归一为第 1 页；**任何非法输入均不报 500**；筛选/空态正确；翻页保留 keyword/pageSize | 通过 | 页面实测（2026-12-30，`docs/iteration-log.md` 5.4 节 PG-01～PG-08 与第三轮补测：12 个 URL 全部 HTTP 200；修复前 `page=abc`/`pageSize=abc` 为 500，见 BUG-12；截图 `03/04/04b/04c/04d/05/05b`）+ `PageTest` |
+| TC-F-14 | 改期边界场景 | 见 `docs/iteration-log.md` 5.5 节 RS-11～RS-16：原场次已满改出、目标仅剩 1 位、目标为过去时间、原场次距开演 <2h、同一预约二次改期、目标场次已有本人有效预约 | RS-11 成功（原场次 `2→0`、目标 `0→2`、`reschedule_count 0→1`、日志 `BOOKING_RESCHEDULE` 1 条）；其余 5 项均 HTTP 200 回显对应中文原因，预约、两侧余位与日志均不变 | 通过 | 2026-12-30 独立 Tomcat 9.0.122 + 演示库真实 HTTP 实测（夹具 SQL 与前后对照见 5.5 节）；截图序列 `08→08b→09→10` |
 
 ## 8. 异常与边界用例
 
@@ -167,7 +170,7 @@
 | TC-E-13 | 登录连续失败、禁用账号登录 | 10 分钟 5 次锁 5 分钟并写 `LOGIN_LOCKED` 审计；禁用账号提示 | 单测 UT-11 ～ UT-15 + 代码核验 | 通过 |
 | TC-E-14 | 回跳参数 `//evil.com`、绝对 URL、反斜杠、换行 | 拒绝并回落到角色首页 | 单测 UT-16 ～ UT-20 | 通过 |
 | TC-E-15 | 上传非图片、超过 2MB、空文件 | 拒绝并提示；随机文件名，不使用原始文件名 | 代码核验（`AdminScriptAction#saveCover`、`managerUploadStack`） | 通过 |
-| TC-E-16 | 数据库不可用 | 业务页错误提示；`/health` 返回 503、`database=DOWN` | 代码核验（`HealthServlet`、`DbErrors`） | 通过 |
+| TC-E-16 | 数据库不可用 | 业务页错误提示；`/health` 返回 503、`checks.database.status=DOWN` 并带 `costMs`/`error` | 代码核验（`HealthServlet`、`DbErrors`）；响应结构见 `docs/routes.md` 3.1 节（200/503 示例与状态码表） | 通过 |
 | TC-E-17 | 会话 30 分钟超时后访问受保护页面 | 跳转登录，登录后按白名单回跳原地址 | 代码核验 + 单测 UT-16 ～ UT-20 | 通过 |
 
 ## 9. 权限与安全用例
@@ -211,6 +214,7 @@
 | BUG-09 | 构建产物/崩溃日志/IDE 配置被跟踪 | `.gitignore` 规则不足 | 退出跟踪并补规则 | 提交 `499a68e` |
 | BUG-10 | 房间改名会影响历史场次指向 | AI 建议级联改场次表，风险高 | 改为编号与名称创建后只读，服务层强制保留原值 | 编辑页只读灰底 + `RoomService#save` 代码核验 |
 | BUG-11 | 列表页码越界（如 `page=99`）返回空列表但显示“第 99 / 2 页”且仍可点上一页 | DAO 直接用请求页码算 OFFSET，未按总数收敛 | `Page.clampPage` 收敛到 [1, 总页数]；7 个列表 DAO 在 count 后以有效页码计算 OFFSET 与返回页码；`PageTest` 4 个用例覆盖 | `mvn -B test` 24 用例通过；页面 `?page=99` 返回第 2/2 页 2 行（截图 `04c`）；提交 `fix(房间模块)`、`test(分页)` |
+| BUG-12 | 非法分页参数触发 500：`/admin/rooms?pageSize=abc`、`/admin/rooms?page=abc` 返回 Struts 类型转换错误页；`pageSize=99` 虽回落 10 条但下拉框无选中项 | `BaseAction.page`、`AdminRoomAction.pageSize` 为 `Integer`，Struts 参数绑定阶段转换失败直接抛异常；JSP 下拉用 `param.pageSize` 回显，未按归一结果回显 | 两处参数改为 `String` 绑定后在 action 内防御解析：`pageNo()` 非数字/空归一 1 并夹到 `[1,100000]`；`resolvePageSize()` 仅接受 10/20/50，其余回落 10；新增 `getSelectedPageSize()` 供 JSP 回显，`pagination.jspf` 翻页携带归一后的 `selectedPageSize` | 修改后 `mvn -B clean package` 24 用例通过、WAR 部署复测 12 个 URL 全部 HTTP 200（`pageSize=99/0/-1/abc` → 10 行、第 1/2 页、下拉 10；`page=99` → 2 行、第 2/2 页；`page=0/-5/abc` → 第 1 页）；见 `docs/iteration-log.md` 5.4 节第三轮补测 |
 
 > AI 初稿中的其他问题（`jakarta.*`、JSTL 3.0 URI、JSP scriptlet 取数、SQL 拼串、改期名额不动、归属校验缺失等）已记录在 [docs/ai-review.md](ai-review.md) 与 [AI_LOG](../AI_LOG.md)，未进入最终代码。
 
@@ -225,8 +229,8 @@
 
 ## 13. 测试结论
 
-- **构建与基线**：JDK 8 编译、WAR 打包、24 个单元测试全部通过（含 `PageTest` 4 个分页边界），字节码为 Java 8，无越界依赖。
+- **构建与基线**：JDK 8 编译、WAR 打包、24 个单元测试全部通过（含 `PageTest` 4 个分页边界），字节码为 Java 8，无越界依赖；连接池与数据库连接参数全部来自 `db.pool.properties`（代码零默认值，缺失/非法启动即失败，WAR 内已核对包含该文件）。
 - **部署与复现**：独立 Tomcat 9 实例从零部署走通，`/health` 与 `deploy/verify.sh` 五项检查通过；搭档在另一台 Windows 11 + JDK 11 + Tomcat 9 环境按文档独立部署成功。
-- **功能与规则**：必备功能均已实现；容量/余位、改期 7 条规则、房间与排期冲突、评价一单一评与审核、权限与 CSRF 等关键规则有页面实测或代码 + 单测证据。
-- **已知缺口**：容器路线未实跑；并发压测与注册页交互用例待答辩前补测（对账脚本已在演示库实测返回空集，见 TC-DAT-06）。
-- **结论**：系统满足需求规格中的验收标准第 1～9 项中可自动化与已实测部分；未执行项按计划在答辩前补记，不以推断代替结果。
+- **功能与规则**：必备功能均已实现；容量/余位、改期 7 条规则及 6 个边界场景（RS-11～RS-16 实测）、房间与排期冲突、评价一单一评与审核、权限与 CSRF 等关键规则有页面实测或代码 + 单测证据；分页 12 个 URL（含非法 `page`/`pageSize`）实测全部 200。
+- **已知缺口**：容器路线未实跑；并发压测与注册页交互用例待答辩前补测（对账脚本已在演示库实测返回空集，见 TC-DAT-06）；改期余位校验的并发边界与后续优化见 `docs/known-limitations.md` 第 13 条。
+- **结论**：系统满足需求规格中的验收标准第 1～9 项中可自动化与已实测部分；未执行项按计划在答辩前补记，不以推断代替结果。累计发现并修复缺陷 12 条（BUG-01～BUG-12）。

@@ -67,6 +67,14 @@ try {
     exit 1
 }
 
+# 权限收紧：备份包关闭继承，仅当前运行用户可读写（对应 Linux 的 chmod 600）。
+# 备份目录若在共享位置，建议按 deploy/README.md 第 3 节用 icacls 收紧为仅当前用户与管理员可访问。
+$currentUser = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
+& icacls $dest /inheritance:r /grant:r "${currentUser}:F" 2>&1 | Out-Null
+if ($LASTEXITCODE -ne 0) {
+    Write-Host "警告: 无法收紧备份包权限，请手动执行 icacls `"$dest`" /inheritance:r /grant:r `"${currentUser}:F`"" -ForegroundColor Yellow
+}
+
 # 只保留最近 Keep 份
 if ($Keep -gt 0) {
     Get-ChildItem -Path $BackupDir -Filter "uploads-*.zip" -File |

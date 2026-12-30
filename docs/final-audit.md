@@ -64,7 +64,19 @@
 
 - **单元测试**：新增 `util.PageTest` 4 个分页边界用例，`JAVA_HOME=<JDK 8> mvn -B clean package` → `Tests run: 24, Failures: 0, Errors: 0, Skipped: 0`（第 1 节检查项 8 的 20 为当时快照）。
 - **分页缺陷修复**：`util.Page.clampPage` 收敛越界页码，7 个列表 DAO 以有效页码计算 `OFFSET` 并返回真实页码；房间列表支持每页 10/20/50 切换，页面实测 PG-01～PG-08 通过（`docs/iteration-log.md` 5.4 节）。
-- **配置外置**：连接池默认值从代码常量迁到 `src/main/resources/db.pool.properties`（随 WAR 打包到 `WEB-INF/classes/`），`util/Database` 按「环境变量 > `db.properties` / `-Dscriptbooking.config` > `db.pool.properties` > 代码兜底」读取。
-- **真实截图**：新增 `docs/screenshots/` 20 张实际运行页面截图与 `README.md` 复现说明；`docs/defense.md` 4.1 节内嵌改期与状态转换证据。
+- **配置外置**：连接池默认值从代码常量迁到 `src/main/resources/db.pool.properties`（随 WAR 打包到 `WEB-INF/classes/`），`util/Database` 按「环境变量 > `db.properties` / `-Dscriptbooking.config` > `db.pool.properties`」读取（第三轮已删除代码内残留的兜底默认值，见第 7 节）。
+- **真实截图**：新增 `docs/screenshots/` 20 张实际运行页面截图与 `README.md` 复现说明；`docs/defense.md` 4.1 节内嵌改期与状态转换证据（第三轮增补至 21 张，见第 7 节）。
 - **构建与运行**：`mvn -B clean package` 通过，WAR 约 17 MB 且包含 `WEB-INF/classes/db.pool.properties`；独立 Tomcat 9.0.122 实例（端口 18080）+ 演示库 `script_booking_ui` 下 `/health` 返回 `status=UP`、`database.status=UP`；`sql/check_booking_capacity.sql` 返回空集。
 - **提交**：第二轮整改 15 个提交经 `fix/review-round2` 分支、PR #3 合入 `main`，标签 `v1.2`。
+
+## 7. 后续更新（2026-12-30，第三轮评语整改）
+
+本节为第三次平台评语整改后的补记，前六节保留当时快照不改写，差异以本节为准。
+
+- **连接池硬编码彻底移除**：`util/Database.java` 不再保留任何默认值——池参数（`db.pool.max` / `db.pool.timeoutMs` / `db.pool.validateTimeoutSeconds`）与连接参数（`db.driver` / `db.url` / `db.username` / `db.password`）均由 `src/main/resources/db.pool.properties` 提供，环境变量与 `db.properties` 可覆盖；缺项或非正整数抛 `IllegalStateException`，在类加载阶段快速失败。`RoomDao` / `rooms.jsp` / `AdminRoomAction` 前后端统一使用 `pageSize` 口径。
+- **非法分页参数缺陷（BUG-12）**：`?page=abc`、`?pageSize=abc` 原返回 500；改为 `String` 绑定 + 防御解析，12 个 URL 复测全部 200，下拉框按归一值回显（`docs/iteration-log.md` 5.4 节）。
+- **改期边界实测**：RS-11～RS-16 六个场景在独立实例实测通过（原场次已满改出成功、目标仅剩 1 位/过去时间/原场次 <2h/二次改期/目标已有本人预约均被拒且数据不变，`docs/iteration-log.md` 5.5 节）；新增截图 `docs/screenshots/08b-reschedule-selected.png`（共 21 张）。
+- **备份权限**：`deploy/backup-uploads.sh` 增加 `umask 077`、备份目录 `chmod 700`、备份包 `chmod 600`；PowerShell 版用 `icacls` 去除继承并仅授权当前用户（`deploy/README.md` 第 4 节）。
+- **文档补强**：`docs/routes.md` 新增 3.1 节 `/health` 响应示例与状态码；`docs/database-design.md` 补充 `room.ck_room_capacity` 业务规则；`docs/known-limitations.md` 新增第 13 条余位并发边界与后续优化；`docs/defense.md` 新增 4.3 分页用例、6.4 调用链专项与答辩问答；`AI_LOG.md` / `docs/ai-review.md` 补充 `BookingReschedule` 索引与文件状态说明（两份文件第三轮核实实际存在）。
+- **构建与验证**：`mvn -B clean package` 24 个单测全绿；WAR 含 `WEB-INF/classes/db.pool.properties`；`/health` HTTP 200 `status=UP`。
+- **提交**：第三轮整改经 `fix/review-round3` 分支、PR #4 合入 `main`，标签 `v1.3`。

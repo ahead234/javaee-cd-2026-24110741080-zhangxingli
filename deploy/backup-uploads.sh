@@ -11,9 +11,13 @@
 #   ./deploy/backup-uploads.sh <应用部署目录> /var/backups/script-booking
 #
 # 选项（环境变量）：BACKUP_DIR 备份目录（默认 ./backup）、KEEP 保留份数（默认 10）
+# 权限：脚本内 umask 077，新建备份目录为 700、备份包为 600（仅运行用户可读写）；已有目录请按
+#       deploy/README.md 第 3 节手动收紧为 700。
 # 退出码：0 备份成功或无需备份（目录不存在）；1 参数错误或备份失败
 # ============================================================
 set -u
+# 备份包含封面图片与结构信息，按最小权限原则收紧默认权限（新建目录 700 / 文件 600）
+umask 077
 
 usage() {
     echo "用法: $0 [应用部署目录] [备份目录]" >&2
@@ -44,7 +48,10 @@ if [ ! -d "$SRC" ]; then
 fi
 
 STAMP="$(date +%Y%m%d-%H%M%S)"
-mkdir -p "$BACKUP_ROOT" || { echo "错误: 无法创建备份目录 $BACKUP_ROOT" >&2; exit 1; }
+if [ ! -d "$BACKUP_ROOT" ]; then
+    mkdir -p "$BACKUP_ROOT" || { echo "错误: 无法创建备份目录 $BACKUP_ROOT" >&2; exit 1; }
+    chmod 700 "$BACKUP_ROOT" 2>/dev/null || true
+fi
 DEST="$BACKUP_ROOT/uploads-$STAMP.tar.gz"
 TMP="$BACKUP_ROOT/.uploads-$STAMP.tar.gz.tmp"
 
@@ -61,6 +68,8 @@ if ! tar -czf "$TMP" -C "$SRC" --exclude='README.txt' . ; then
     exit 1
 fi
 mv -f "$TMP" "$DEST"
+# 显式收紧备份包权限：仅属主可读写（600）；umask 已设为 077，这里再做一次幂等兜底
+chmod 600 "$DEST" 2>/dev/null || true
 
 # 只保留最近 KEEP 份
 if [ "$KEEP" -gt 0 ] 2>/dev/null; then

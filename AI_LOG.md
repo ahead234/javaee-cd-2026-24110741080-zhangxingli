@@ -40,7 +40,7 @@
 | 3 | 实验四 · 方案讨论 | 房间改名后历史场次处理 | 房间改名后，历史场次里的旧房间名怎么处理 | 建议 `UPDATE play_session SET room_name=? WHERE room_name=?` 级联更新 | 拒绝：跨表改写历史排期、无事务无审计；改为编号与名称创建后只读 | `docs/ai-review.md` |
 | 4 | 实验四 · 能力实测 | 生成 `room` 建表 SQL | 按字段写 `room` 表建表语句 | DDL 结构可用，含 `created_at` / `updated_at` 的 `ON UPDATE CURRENT_TIMESTAMP` | 采纳并统一到 `sql/upgrade-room.sql` / `sql/schema.sql` 风格 | `sql/schema.sql` |
 | 5 | 实验四 · 能力实测 | 解释编译/运行报错 | 解释 `ClassNotFoundException: jakarta.servlet.http.HttpServletRequest` | 指出包名变更，但建议升级到 Tomcat 10 | 只采纳诊断，拒绝升级建议；改回 `javax.*` 并删除越界 import | `docs/ai-review.md` 第 2 节 |
-| 6 | 实验五 · 预约改期 | 改期功能初稿 | 给预约加改期功能，把 `booking.session_id` 换成新场次 | 直接拼串 `UPDATE booking SET session_id=... WHERE id=...`，返回 `Map`，仅 `printStackTrace()`，`canReschedule` 不接收当前用户且判断写在 JSP | 拒绝并重写：`PreparedStatement`、事务内两侧名额同增同减、服务端归属校验、`BusinessException`、`void` 返回 | `docs/ai-draft/BookingReschedule.draft.java`、`docs/ai-review.md` |
+| 6 | 实验五 · 预约改期（`BookingReschedule`） | 改期功能初稿 | 给预约加改期功能，把 `booking.session_id` 换成新场次 | 直接拼串 `UPDATE booking SET session_id=... WHERE id=...`，返回 `Map`，仅 `printStackTrace()`，`canReschedule` 不接收当前用户且判断写在 JSP | **拒绝并重写**；最终实现 `service/BookingService#reschedule` + `dao/BookingDao#reschedule` + `action/BookingAction#reschedule` + `views/booking/reschedule.jsp`，AI 草稿 `docs/ai-draft/BookingReschedule.draft.java`。**关键修改点**：拼串 UPDATE → `PreparedStatement` 占位符；无事务单条 UPDATE → 事务内「按场次 id 升序锁两侧 → 原场次 −N、目标 +N → 条件 UPDATE 改挂并累加 `reschedule_count` → 写 `BOOKING_RESCHEDULE` 日志」；`void` 返回 + `BusinessException`；服务端归属校验 + 6 条业务规则；try-with-resources 归还连接池。与草稿的逐点对照（分层入口、连接与事务、并发锁序、SQL 写法、权限归属、规则校验、异常与返回值）见 `docs/ai-review.md` **3.2 节** | `docs/ai-draft/BookingReschedule.draft.java`、`docs/ai-review.md` 3.2 节、`BookingService#reschedule` |
 | 7 | 实验五 · 预约改期 | 改期名额处理 | 改期时原场次和新场次剩余名额怎么处理 | 回答“改期不影响名额，容量按场次单独算” | 拒绝：原场次名额会被永久占用，且可能掩盖超卖；改为事务内原场次 −N、目标场次 +N，并校验目标余位 | `docs/ai-review.md` 第 2 节第 2、4 条 |
 | 8 | 实验五 · 预约改期 | 改期限制条件 | 改期要限制哪些条件 | 只给出“新场次要有余位”，漏掉开演时间、改期次数、同剧本、归属校验 | 拒绝：按业务规则补齐 6 条服务端校验 | `docs/ai-review.md`、`BookingService#reschedule` |
 | 9 | 实验五 · 部署 | 部署排查方法 | 部署后页面访问异常怎么快速定位 | 建议先 `curl -I` 看状态码，再决定查代码还是查页面 | 采纳：据此发现本机全局代理劫持导致 502，`--noproxy "*"` 后恢复 200 | 实验五记录 / 本文件第 5 节 |
@@ -50,6 +50,8 @@
 | 13 | 实验七 · 健康检查加固 | 容器内健康检查命令 | 容器健康检查怎么写 | 建议用 `curl -f` | 不适用：`tomcat:9.0-jdk8-temurin` 镜像不保证含 curl/wget；改用 bash `/dev/tcp` 发 HTTP/1.0 请求 | `Dockerfile` |
 | 14 | 实验七 · 部署架构 | 是否迁移 Spring Boot 3 | 是否把项目升级到新版本框架 | 多次建议迁移到 Spring Boot 3 / Tomcat 10+ | 拒绝：课程基线固定 Java EE 8 + `javax.*`，迁移需全量改包名、改 Struts 版本并重跑用例 | 实验七部署决策说明 |
 | 15 | 实验八 · 交付前自查 | 登录限流单测与回跳白名单边界 | 为登录失败限流、登录后回跳白名单列举测试边界 | 给出阈值前放行、阈值后锁定、成功清零、按 IP/账号隔离、站内路径放行、`//host` / 绝对 URL / 反斜杠 / 换行拒绝等用例 | 采纳为测试设计输入，人工核对实现并落地 | `LoginThrottleTest`、`WebUtilTest` |
+
+> **BookingReschedule 记录定位（回应第三轮评语 AI 使用记录第 1 条）**：本表第 **6、7、8** 条均为预约改期（`BookingReschedule`）的 AI 使用记录——第 6 条为改期功能初稿（含最终实现与草稿的修改要点），第 7 条为“改期名额如何处理”的错误结论及拒绝理由，第 8 条为“改期限制条件”的遗漏及补齐；另见第 3 节第 5、6 条基线/设计冲突、第 4.2 节人工修改对照表与 `docs/ai-review.md` 3.2 节逐点对照。**不存在缺少 BookingReschedule 记录的情况**，此处在总览表后补充索引便于核对。
 
 > 说明：表中“实验四 / 五 / 六 / 七 / 八”为课程设计推进阶段，对应审查与交付文档已随本仓库保留（`docs/ai-review.md`、`docs/final-audit.md` 等）；原始实验报告文档不在本仓库内。
 

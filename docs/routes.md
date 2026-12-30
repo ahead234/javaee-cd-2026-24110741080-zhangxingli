@@ -4,7 +4,7 @@
 | --- | --- |
 | 项目 | 雾灯剧场 · 剧本杀场次管理与预约系统 |
 | 技术实现 | Struts 2.5 映射（`src/main/resources/struts.xml`）+ 2 个 Servlet/静态入口 |
-| 文档版本 | V1.1（2026-12-28） |
+| 文档版本 | V1.2（2026-12-30，第三轮评语整改：补 `/health` 响应示例与状态码、明确房间分页 `pageSize` 参数口径与统一性） |
 | 关联文档 | [需求规格说明书](requirements.md)、[架构设计说明书](development-spec.md)、[数据库设计说明书](database-design.md) |
 
 ### 文档修订记录
@@ -15,6 +15,7 @@
 | V0.2 | 2026-11-25 ～ 2026-11-26 | 补房间管理、预约改期路由与权限 | 实验四、实验五 |
 | V1.0 | 2026-11-30 ～ 2026-12-01 | 补注册、健康检查、报表 JSON、登录回跳说明 | 提交 `64fba8c`、`a87ff2c` |
 | V1.1 | 2026-12-28 | 按 `struts.xml` 全量核对：改为 Struts Action 描述，补接口编号、请求方法限制、响应形式、异常约定与统计接口 JSON 字段 | 考核大纲环节一/五；整改见 [docs/iteration-log.md](iteration-log.md) |
+| V1.2 | 2026-12-30 | 新增 3.1 节 `/health` 响应示例（200/503）、字段说明与状态码约定；修正 API-41 响应格式描述；API-21 明确 `pageSize`（与后端 `RoomDao#findPage(..., int pageSize)` 及 `rooms.jsp` 表单同名），注明白名单 10/20/50、非法值回落 10、越界页码收敛到末页 | 平台第三轮评语（接口一致性第 1、2 条）；整改见 `docs/iteration-log.md` 第 10 节 |
 
 ## 0. 通用约定
 
@@ -64,7 +65,7 @@
 | --- | --- | --- | --- | --- | --- | --- |
 | API-19 | GET | `/admin/dashboard` | 无 | ADMIN / MANAGER / STAFF / VIEWER | 数据报表页（指标卡 + 本地 ECharts 图表） | 角色不足 403 |
 | API-20 | GET | `/admin/api/stats` | `from,to`（可选，日期范围） | ADMIN / MANAGER / STAFF / VIEWER | JSON：`summary`、`trend`、`bookingStatus`、`scriptDemand`、`reviewStatus`、`sessionStatus`（只渲染图表用） | 未登录 302；非管理角色 403；日期格式非法时按默认范围或 400 |
-| API-21 | GET | `/admin/rooms` | `keyword,status,page` | ADMIN / MANAGER / STAFF / VIEWER | 房间只读列表 | — |
+| API-21 | GET | `/admin/rooms` | `keyword,status,page,pageSize` | ADMIN / MANAGER / STAFF / VIEWER | 房间只读分页列表；`pageSize` 仅接受 `10`/`20`/`50`，其余（含空值、负数、非数字）回落 `10`；`page` 从 1 起，越界收敛到最后一页；分页链接保留 `keyword`/`status`/`pageSize` | — |
 | API-22 | GET | `/admin/rooms/form` | `id?` | ADMIN / MANAGER | 房间新增/编辑表单（编辑时编号与名称只读灰底） | 不存在的 `id` → 404 |
 | API-23 | POST | `/admin/rooms/save` | `id?,roomCode,roomName,capacity,location,status,note,csrfToken` | ADMIN / MANAGER | 保存成功 302 回房间列表 | 编号/名称重复、容量不在 2–30、必填缺失；编辑时忽略前端提交的编号与名称，保留原值 |
 | API-24 | POST | `/admin/rooms/status` | `id,status,csrfToken` | ADMIN / MANAGER | 状态变更成功 302 | 存在未结束排期的房间不得转 `MAINTENANCE`/`DISABLED`；非法状态枚举拒绝 |
@@ -91,9 +92,86 @@
 
 | 编号 | 方法 | 路由 | 权限 | 响应 / 结果 |
 | --- | --- | --- | --- | --- |
-| API-41 | GET | `/health` | 公共（不经过 Struts，`struts.action.excludePattern=/health.*`） | JSON：`{"status":"UP","database":"UP","contextPath":"..."}`，进程与数据库均正常返回 200；任一异常返回 503 且对应字段为 `DOWN` |
+| API-41 | GET | `/health` | 公共（不经过 Struts，`struts.action.excludePattern=/health.*`） | JSON：`{"status":"UP","checks":{"database":{"status":"UP","costMs":3,...}},...}`，进程与数据库均正常返回 200；数据库检查异常返回 503 且 `status`/`checks.database.status` 为 `DOWN`；字段与示例见 3.1 节 |
 | API-42 | GET | `/uploads/**` | 已登录（`SecurityFilter` 校验） | 剧本封面等上传文件；未登录 302 到 `/login` |
 | API-43 | GET | `/lab3/sessions-legacy.jsp` | 已登录 | 历史实验三分层对照页，不参与正式导航 |
+
+### 3.1 `/health` 健康检查响应示例与状态码
+
+实现类：`com.example.scriptbooking.web.HealthServlet`（`GET`，不经 Struts，路径排除规则 `struts.action.excludePattern=/health.*`）。响应头固定为 `Content-Type: application/json;charset=UTF-8`、`Cache-Control: no-store`。判定标准两条缺一不可：进程可响应（Servlet 正常返回）且数据库 `SELECT 1` 成功；任一失败返回 **503**，供反向代理、部署脚本（`deploy/verify.ps1|sh`）与编排探针只凭状态码判断。
+
+**200 OK（正常示例，模拟演示实例 `http://127.0.0.1:18080/script-booking-system/health`）：**
+
+```json
+{
+  "status": "UP",
+  "app": "script-booking-system",
+  "version": "1.0.0",
+  "contextPath": "/script-booking-system",
+  "server": "Apache Tomcat/9.0.122",
+  "java": "1.8.0_504",
+  "uptimeSeconds": 126,
+  "time": "2026-12-30 15:00:00+08:00",
+  "checks": {
+    "database": {
+      "status": "UP",
+      "costMs": 3
+    }
+  }
+}
+```
+
+**503 Service Unavailable（数据库不可用示例，如 MySQL 停止或连接池获取连接失败）：**
+
+```json
+{
+  "status": "DOWN",
+  "app": "script-booking-system",
+  "version": "1.0.0",
+  "contextPath": "/script-booking-system",
+  "server": "Apache Tomcat/9.0.122",
+  "java": "1.8.0_504",
+  "uptimeSeconds": 126,
+  "time": "2026-12-30 15:00:00+08:00",
+  "checks": {
+    "database": {
+      "status": "DOWN",
+      "costMs": 45,
+      "error": "数据库连接失败：Communications link failure ..."
+    }
+  }
+}
+```
+
+**状态码与字段约定：**
+
+| 状态码 | 触发条件 | `status` | `checks.database.status` | `checks.database.error` | 说明 |
+| --- | --- | --- | --- | --- | --- |
+| 200 | Servlet 正常处理且 `SELECT 1` 成功 | `UP` | `UP` | 不输出 | 进程与数据库均可用，可对外服务 |
+| 503 | `SELECT 1` 失败（数据库停机、口令错误、连接池超时等） | `DOWN` | `DOWN` | 输出异常消息（仅来自 `Database.getConnection()` / JDBC，不含堆栈） | 部署脚本 `verify.sh|ps1` 据此判失败；反向代理可摘除实例 |
+| 404 / 其他 | 请求方法非 GET 或路径拼写错误 | — | — | — | `HealthServlet` 仅实现 `doGet`；请使用 `GET /health`，不带查询串 |
+
+| 字段 | 类型 | 含义 |
+| --- | --- | --- |
+| `status` | string | 总体状态：`UP` / `DOWN`，与 HTTP 状态码 200 / 503 一一对应 |
+| `app` / `version` | string | 应用名 `script-booking-system` 与代码内版本号 `1.0.0`（用于部署核对） |
+| `contextPath` | string | 应用上下文路径（`/script-booking-system` 或 `/sk` 等），便于多实例部署核对 |
+| `server` / `java` | string | 容器信息与 JVM 版本（如 `Apache Tomcat/9.0.122`、`1.8.0_504`） |
+| `uptimeSeconds` | number | 自 `HealthServlet` 类加载以来的运行秒数 |
+| `time` | string | 服务器当前时间，格式 `yyyy-MM-dd HH:mm:ssXXX`（如 `+08:00`） |
+| `checks.database.status` | string | 数据库探活结果：`UP` / `DOWN` |
+| `checks.database.costMs` | number | 本次探活（获取连接 + `SELECT 1` + 释放连接）耗时，毫秒 |
+| `checks.database.error` | string | 仅 `DOWN` 时出现；为 `e.getMessage()` 或异常类名的 JSON 转义结果，不返回堆栈/SQL/路径 |
+
+**验证命令：**
+
+```bash
+curl -s -o /dev/null -w "%{http_code}\n" http://127.0.0.1:18080/script-booking-system/health   # 预期 200
+curl -s http://127.0.0.1:18080/script-booking-system/health | head -c 400                    # 预期 status=UP、checks.database.status=UP
+bash deploy/verify.sh http://127.0.0.1:18080/script-booking-system                          # 5 项检查全部 PASS 时退出码 0
+```
+
+> 实测记录（2026-12-30，演示实例）：`GET /script-booking-system/health` 返回 200，`status=UP`、`checks.database.status=UP`，截图见 `docs/screenshots/12-health.png`。
 
 ## 4. 报表接口 JSON 字段说明（`/admin/api/stats`）
 

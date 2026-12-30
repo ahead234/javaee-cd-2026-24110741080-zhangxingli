@@ -6,7 +6,7 @@
 | 项目类型 | Java EE 课程设计 |
 | 作者 / 学号 | 张兴利 / 24110741080 |
 | 仓库 | `javaee-cd-2026-24110741080-zhangxingli` |
-| 文档版本 | V1.3（2026-12-30，按第二次平台评语重排「基线合规」为多行列表与版本对照表，补 24 个单测口径） |
+| 文档版本 | V1.4（2026-12-30，第三轮评语整改：补 Struts 2.5.26 版本兼容性说明、分页参数 `pageSize` 口径与连接池参数外置说明） |
 | 技术基线 | Java EE 8（`javax.*`：Servlet 4.0 / JSP 2.3 / JSTL 1.2）+ Struts 2.5.26 + JDBC（MySQL Connector/J 8.0.33）+ MySQL 8.0 + Tomcat 9.0 + JDK 8 + Maven 3.8+ |
 
 ### 文档修订记录
@@ -19,6 +19,7 @@
 | V1.1 | 2026-12-28 | 按考核大纲重组为正式需求规格说明书：补异常流程与边界场景、需求追踪矩阵、验收标准与实现对应关系 | 课程设计考核大纲；整改见 `docs/iteration-log.md` |
 | V1.2 | 2026-12-28 | 按第一次平台评语补全技术基线各组件版本号（Struts 2.5.26 等），展开「基线合规」目标，补验收标准第 9 条的核对项 | 平台第一次评语（需求规格说明书第 1、2 条）；见 `docs/iteration-log.md` 第 8 节 |
 | V1.3 | 2026-12-30 | 将「1.2 目标」第 5 点基线合规由长句拆为多行要点并附组件版本对照表（避免长段落被展示截断）；补连接池参数外置说明；验收标准第 7 条单测数由 20 改为 24 | 平台第二次评语（需求规格说明书第 1 条）；见 `docs/iteration-log.md` 第 9 节 |
+| V1.4 | 2026-12-30 | 在 1.2 目标第 5 点对照表后补「Struts 2.5.26 兼容性说明」（与 JDK 8 / Servlet 4.0 / Tomcat 9 的版本匹配、未选 2.6/2.7 的原因、升级回归要求）；明确「基线合规」同时约束连接池参数“代码零默认值、仅配置文件提供”；验收标准补页面分页 `pageSize` 用例引用 | 平台第三轮评语（需求规格说明书第 1 条）；见 `docs/iteration-log.md` 第 10 节 |
 
 > 版本演化依据原仓库真实提交记录整理，未改写历史结论；V1.1 仅补充文档结构、异常流程与追踪关系，不改变既有业务规则。
 
@@ -39,7 +40,7 @@
 5. **基线合规**：技术栈固定为 Java EE 8 体系，不使用 Spring Boot / Spring / MyBatis / JPA，不升级到 Jakarta EE 9+ / Tomcat 10+，前端不依赖 CDN：
    - **运行时与容器**：JDK 8、Tomcat 9.0.x（Servlet 4.0 / JSP 2.3，`javax.servlet.*`）；
    - **Web 与视图**：Struts 2.5.26 + JSP 2.3 + JSTL 1.2 + EL（URI 使用 `http://java.sun.com/jsp/jstl/...`，禁止 `jakarta.tags.*`）；
-   - **持久层**：原生 JDBC，仅使用 `PreparedStatement`；连接由 `util/Database.java` 内置轻量连接池统一管理，池参数来自 `src/main/resources/db.pool.properties`（`db.pool.max` / `db.pool.timeoutMs`），可用 `db.properties` 或环境变量覆盖；
+   - **持久层**：原生 JDBC，仅使用 `PreparedStatement`；连接由 `util/Database.java` 内置轻量连接池统一管理，池参数与连接参数唯一来自 `src/main/resources/db.pool.properties`（`db.pool.max` / `db.pool.timeoutMs` / `db.pool.validateTimeoutSeconds` 及 `db.driver` / `db.url` / `db.username` / `db.password`，代码中不保留默认值），可用 `db.properties` 或环境变量覆盖；
    - **数据库**：MySQL 8.0（`utf8mb4`），Connector/J 8.0.33；
    - **构建**：Maven 3.8+，`mvn clean package` 产出 `target/script-booking-system.war`。
    各组件版本与 [README.md](../README.md)「技术栈」表保持一致，对照明细见下表：
@@ -55,6 +56,8 @@
 | 容器 | Tomcat 9.0.x（本机验证 9.0.122） | 禁止 Tomcat 10+（Servlet 5+ 已改用 `jakarta.*`） |
 | 构建 | Maven 3.8+（本机验证 3.9.14） | `maven-war-plugin` 产出 `script-booking-system.war` |
 | 连接池配置 | `db.pool.properties`（随包）+ `db.properties` / 环境变量 | 禁止在代码中硬编码部署环境的连接与池参数 |
+
+> **Struts 2.5.26 兼容性说明（答辩重点）**：课程基线固定 JDK 8 + Servlet 4.0（`javax.servlet.*`）+ JSP 2.3 + Tomcat 9。Struts 2.5.26 使用 `javax.servlet` 命名空间，传递依赖（OGNL、FreeMarker 等）均支持 JDK 8，`struts.action.extension=",action"` 与 `struts.action.excludePattern=/health.*` 已在 Tomcat 9.0.122 实测；未选 Struts 2.6（OGNL/参数注入默认策略与依赖调整需整体回归）或 2.7/Struts 7（已转 `jakarta.*`，与 Tomcat 9 不兼容）。版本锁定在 `pom.xml`，升级属于后续维护项；答辩表述见 `docs/defense.md` 6.2 节。
 
 ### 1.3 范围
 
