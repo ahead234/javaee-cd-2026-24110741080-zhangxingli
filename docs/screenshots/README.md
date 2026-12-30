@@ -6,7 +6,7 @@
 
 | 项 | 值 |
 | --- | --- |
-| 代码版本 | 分支 `fix/review-round2`（2026-12-30，含房间分页每页条数切换、越界页码修复） |
+| 代码版本 | 分支 `fix/review-round2`（2026-12-30，含房间分页每页条数切换、越界页码修复）；`08b-reschedule-selected.png` 补充于分支 `fix/review-round3`（2026-12-30 15:15） |
 | 构建产物 | `mvn clean package` → `target/script-booking-system.war` |
 | 运行容器 | 独立 Tomcat 9.0.122 实例（端口 18080，上下文 `/script-booking-system`） |
 | JDK | OpenJDK 1.8.0_504（`D:\appdata\jdk`） |
@@ -32,6 +32,7 @@
 | `06-player-bookings.png` | `player` 登录后 `/my/bookings` | 我的预约列表（含可改期预约 BK202610290001） |
 | `07-booking-before-reschedule.png` | `/bookings/detail?id=1`（改期前） | 状态 `CONFIRMED`、场次 `2027-01-05 14:00`、有「申请改期」入口、无改期记录 |
 | `08-reschedule-form.png` | `/bookings/reschedule?id=1` | 改期候选场次仅同剧本 `SS-20270108-01`，剩余改期次数 1 次 |
+| `08b-reschedule-selected.png` | 在 `08` 页面选中候选场次 `SS-20270108-01`（单选框已选中，尚未提交） | 改期流程的“选择场次”中间态：选中目标场次后点击「确认改期」，与 `07 → 08 → 08b → 09 → 10` 构成连续操作序列 |
 | `09-booking-after-reschedule.png` | 提交改期后 `/bookings/detail?id=1` | 提示“改期成功”、场次变为 `2027-01-08 19:00`、改期记录“已改期 1 次”、改期入口消失 |
 | `10-reschedule-second-attempt.png` | 改期后再次访问 `/bookings/reschedule?id=1` | 被拦截并提示“该预约当前不可改期：仅已确认、未改过期且距开演 2 小时以上的预约可以改期” |
 | `11-sessions.png` | `/sessions` 场次列表 | 平移后的未来场次与余位展示 |
@@ -59,9 +60,11 @@ cp target/script-booking-system.war "$CATALINA_BASE/webapps/"
 # 3. 浏览器访问
 #    http://127.0.0.1:18080/script-booking-system/login
 
-# 4. 复现改期截图（07 → 12）
-#    用 player / 123456 登录 → 我的预约 → BK202610290001 → 申请改期 → 选择目标场次 → 确认改期
-#    再次访问 /bookings/reschedule?id=1 复现“不可改期”提示
+# 4. 复现改期截图（07 → 08 → 08b → 09 → 10，连续操作序列）
+#    用 player / 123456 登录 → 我的预约 → BK202610290001 详情（07）
+#    → 点「申请改期」进入候选列表（08）→ 选中目标场次 SS-20270108-01（08b）
+#    → 点「确认改期」→ 跳回详情显示“改期成功”（09）
+#    → 再次访问 /bookings/reschedule?id=1 复现“不可改期”提示（10）
 ```
 
 > `sql/demo-screenshot-data.sql` 用 `CURDATE()` 计算平移天数：2026-12-30 执行时 OPEN 场次落在 2027-01-05 ～ 2027-01-09，追加的改期目标场次编号为 `SS-20270108-01`，与本目录截图一致；其他日期执行时场次日期会顺延到当天之后，编号与时间相应变化，但页面结构与操作路径不变。
