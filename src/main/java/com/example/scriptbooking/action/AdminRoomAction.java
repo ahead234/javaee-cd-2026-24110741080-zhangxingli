@@ -14,12 +14,15 @@ import java.util.Set;
  */
 public class AdminRoomAction extends BaseAction {
     private static final Set<String> STATUSES = Sets.of("ACTIVE", "MAINTENANCE", "DISABLED");
+    /** 房间列表允许的每页条数；不在白名单内的参数一律回到默认 10 条，避免被构造超大分页拖慢查询。 */
+    private static final int DEFAULT_PAGE_SIZE = 10;
 
     private final RoomDao roomDao = new RoomDao();
     private final RoomService roomService = new RoomService();
 
     private String keyword;
     private String status;
+    private Integer pageSize;
     private Long id;
 
     private String roomCode;
@@ -32,9 +35,16 @@ public class AdminRoomAction extends BaseAction {
     private Room room;
 
     public String list() {
-        result = roomDao.findPage(keyword, status, pageNo(), 10);
+        result = roomDao.findPage(keyword, status, pageNo(), resolvePageSize());
         setPageTitle("房间管理");
         return SUCCESS;
+    }
+
+    /** 每页条数只接受 10 / 20 / 50，其余值（含空值与负数）回落到默认 10 条。 */
+    private int resolvePageSize() {
+        if (pageSize == null) return DEFAULT_PAGE_SIZE;
+        int size = pageSize;
+        return size == 10 || size == 20 || size == 50 ? size : DEFAULT_PAGE_SIZE;
     }
 
     public String showForm() throws Exception {
@@ -110,6 +120,14 @@ public class AdminRoomAction extends BaseAction {
 
     public void setStatus(String status) {
         this.status = status;
+    }
+
+    public void setPageSize(Integer pageSize) {
+        this.pageSize = pageSize;
+    }
+
+    public Integer getPageSize() {
+        return pageSize;
     }
 
     public void setId(Long id) {
