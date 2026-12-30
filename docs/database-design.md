@@ -5,7 +5,7 @@
 | 项目名称 | 雾灯剧场 · 剧本杀场次管理与预约系统（`script-booking-system`） |
 | 数据库 | MySQL 8.0 / InnoDB / `utf8mb4`（`utf8mb4_0900_ai_ci`） |
 | 库名 | `script_booking` |
-| 文档版本 | V1.3（2026-12-30，按第二次平台评语补全主键 / 外键 / CHECK 约束明细表与脚本触发条件核对） |
+| 文档版本 | V1.4（2026-12-30，第三轮评语整改：在「2. 表清单与关系」显式标注 `room` 容量业务规则与 `CHECK (capacity BETWEEN 2 AND 30)` 落点，并与 `sql/schema.sql` 逐字核对） |
 | 关联文档 | [需求规格说明书](requirements.md)、[架构设计说明书](development-spec.md)、[接口清单](routes.md) |
 
 ### 文档修订记录
@@ -18,6 +18,7 @@
 | V1.1 | 2026-12-28 | 按考核大纲补全为数据库设计说明书：逐表字段清单、范式与反范式说明、索引与查询匹配分析、容量估算与升级脚本对照；修正前版遗漏的 `room` 表与字段 | 考核大纲环节五；整改见 [docs/iteration-log.md](iteration-log.md) |
 | V1.2 | 2026-12-28 | 表清单补「约束 / 索引名」列并注明与 `schema.sql` 的对应；补应用侧连接池说明；新增 `check_booking_capacity.sql` 的使用场景、调度方案与告警处置（9.1 ～ 9.4） | 平台第一次评语（架构与数据库文档第 1 条、数据库脚本第 1 条）；流程见 `docs/iteration-log.md` 第 8 节 |
 | V1.3 | 2026-12-30 | 新增 2.1 节「主键 / 外键 / 唯一 / CHECK 约束明细表」，逐表列出约束类型、字段与约束名；明确 `room.ck_room_capacity` 的 `CHECK (capacity BETWEEN 2 AND 30)` 位置；9.2 注明触发条件已写入脚本头部注释；补 `sql/demo-screenshot-data.sql` 与截图证据入口 | 平台第二次评语（架构与数据库文档第 1 条、数据库脚本第 1、2 条）；见 `docs/iteration-log.md` 第 9 节 |
+| V1.4 | 2026-12-30 | 在 2 节表清单下新增「业务规则 · 房间容量」显式说明（`CHECK (capacity BETWEEN 2 AND 30)` 与 `RoomService#validate` 的应用层/数据库层双层校验）；表清单第 5 行 `room` 关键约束列同步写出完整表达式；更正第 1 节第 7 条连接池说明为“参数唯一来源于 `db.pool.properties`，代码无默认值” | 平台第三轮评语（架构与数据库文档第 1、2 条）；见 `docs/iteration-log.md` 第 10 节 |
 
 ## 1. 设计目标与约束
 
@@ -27,7 +28,7 @@
 4. **支持审计**：关键写操作在同事务写 `sys_operation_log`；
 5. **MySQL 8 特性合理使用**：CHECK 约束、生成列（条件唯一索引）、`DECIMAL` 金额、`ENUM` 枚举、`ON UPDATE CURRENT_TIMESTAMP`；
 6. 表数量控制在 9 张，不预先拆分不存在的扩展点；
-7. **连接管理**：应用侧不引入第三方连接池，由 `com.example.scriptbooking.util.Database` 内置轻量连接池复用物理连接（默认上限 10、借出前 `isValid` 校验、归还时回滚未提交事务并恢复 `autoCommit`，可用 `db.pool.max` / `db.pool.timeoutMs` 或环境变量 `DB_POOL_MAX` / `DB_POOL_TIMEOUT_MS` 调整）；对账脚本走一次性短连接，执行完即断开。设计见 [架构设计说明书第 4 节](development-spec.md)。
+7. **连接管理**：应用侧不引入第三方连接池，由 `com.example.scriptbooking.util.Database` 内置轻量连接池复用物理连接（借出前 `isValid` 校验、归还时回滚未提交事务并恢复 `autoCommit`）；**连接池参数（`db.pool.max` / `db.pool.timeoutMs` / `db.pool.validateTimeoutSeconds`）与连接参数只来自配置文件 `db.pool.properties`（可被 `db.properties` 或环境变量覆盖），`Database.java` 内不保留任何默认数值**，池参数与驱动缺项或非法值在应用启动（类加载）时快速失败，`db.url` / `db.username` / `db.password` 在首次建立物理连接时校验。对账脚本走一次性短连接，执行完即断开。设计见 [架构设计说明书 5.7 节](development-spec.md)。
 
 ## 2. 表清单与关系
 
@@ -39,11 +40,16 @@
 | 2 | `sys_role` | 角色字典 | `role_code` 唯一：`ADMIN/MANAGER/STAFF/PLAYER/VIEWER` | `uk_sys_role_code` |
 | 3 | `sys_user_role` | 用户-角色多对多 | `(user_id, role_id)` 联合主键，外键关联用户与角色 | 联合主键 `(user_id, role_id)`、`fk_user_role_user`、`fk_user_role_role` |
 | 4 | `script_book` | 剧本档案 | `script_code` 唯一；人数与时长 CHECK；状态 `PENDING/ACTIVE/INACTIVE` | `uk_script_code`、`ck_script_players`、`ck_script_duration` |
-| 5 | `room` | 房间档案 | `room_code`、`room_name` 唯一；容量 CHECK 2–30；状态 `ACTIVE/MAINTENANCE/DISABLED` | `uk_room_code`、`uk_room_name`、`ck_room_capacity` |
+| 5 | `room` | 房间档案 | `room_code`、`room_name` 唯一；**容量业务规则 `CHECK (capacity BETWEEN 2 AND 30)`**；状态 `ACTIVE/MAINTENANCE/DISABLED` | `uk_room_code`、`uk_room_name`、`ck_room_capacity` |
 | 6 | `play_session` | 场次排期 | `session_code` 唯一；`script_id` 外键；容量/时间/价格 CHECK；`0 <= booked_count <= capacity` | `uk_session_code`、`fk_session_script`、`ck_session_capacity`、`ck_session_time`、`ck_session_price` |
 | 7 | `booking` | 预约单 | `booking_code` 唯一；用户/场次外键；`party_size > 0`；生成列 `active_user_session` 唯一 | `uk_booking_code`、`uk_booking_active`、`fk_booking_user`、`fk_booking_session`、`ck_booking_party_size` |
 | 8 | `review` | 评价 | `booking_id` 唯一（一单一评）；评分 CHECK 1–5；状态 `PENDING/PUBLISHED/HIDDEN` | `uk_review_booking`、`fk_review_booking`、`fk_review_user`、`fk_review_moderator`、`ck_review_rating`、`ck_review_story`、`ck_review_dm`、`ck_review_atmosphere` |
 | 9 | `sys_operation_log` | 操作日志 | 操作人外键可空；按创建时间与实体检索 | `fk_log_operator`、`idx_log_created`、`idx_log_entity` |
+
+> **业务规则 · 房间容量（`room.ck_room_capacity`）**：`sql/schema.sql` 的 `room` 表在字段后写明
+> `CONSTRAINT ck_room_capacity CHECK (capacity BETWEEN 2 AND 30)`（带中文注释“房间容量约束：2 ~ 30 人”）。
+> 这是一条**数据库层兜底的业务规则**：应用层 `RoomService#validate` 先校验并提示“房间容量必须在2到30之间”（表单回显），
+> 即使绕过页面直接写库也会被 CHECK 拒绝（MySQL 8.0.16+ 对 CHECK 实际生效）。同一规则在本文 2.1 节约束明细表、3.5 节 `room` 字段表、第 9 节一致性核对表列出，三处与 `sql/schema.sql` 一致；核对命令：`grep -n "ck_room_capacity" sql/schema.sql docs/database-design.md`。
 
 **关系**（ER 简述）：
 
