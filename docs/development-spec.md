@@ -4,7 +4,7 @@
 | --- | --- |
 | 项目名称 | 雾灯剧场 · 剧本杀场次管理与预约系统（`script-booking-system`） |
 | 作者 / 学号 | 张兴利 / 24110741080 |
-| 文档版本 | V1.2（2026-12-28，按第一次平台评语补连接池设计说明） |
+| 文档版本 | V1.3（2026-12-30，按第二次平台评语同步连接池配置来源、分页收敛与 24 个单测） |
 | 技术基线 | Java EE 8（`javax.*`）+ Struts 2.5.26 + JSP 2.3 + JSTL 1.2 + JDBC + MySQL 8 + Tomcat 9 + Maven 3.8+ |
 | 关联文档 | [需求规格说明书](requirements.md)、[数据库设计说明书](database-design.md)、[接口清单](routes.md)、[测试报告](test-report.md)、[AI_LOG](../AI_LOG.md) |
 
@@ -17,6 +17,7 @@
 | V1.0 | 2026-11-30 ～ 2026-12-01 | 与实现对齐：补 `SecurityFilter` / `AccessLogFilter`、`/health` 排除规则、配置外置与登录限流/回跳设计 | `docs/final-audit.md`；提交 `595346b`、`a87ff2c`、`64fba8c`、`642dd32` |
 | V1.1 | 2026-12-28 | 按课程设计考核大纲补全为正式架构设计说明书：增加技术选型与备选方案取舍依据、扩展性分析（新增一类业务的改动面）、非功能设计对应表、文档与代码一致性核对表 | 考核大纲环节五；整改见 [docs/iteration-log.md](iteration-log.md) |
 | V1.2 | 2026-12-28 | 新增 5.7 节“数据库连接池设计”，替换“未接连接池”的旧限制说明，与 `util/Database.java` 实现对齐 | 平台第一次评语（架构与数据库文档第 2 条）；流程见 `docs/iteration-log.md` 第 8 节 |
+| V1.3 | 2026-12-30 | 5.7 节配置读取改为四级优先级（环境变量 > `db.properties` / `-Dscriptbooking.config` > `db.pool.properties` 随包默认 > 代码兜底），说明 `db.pool.properties` 为连接池参数配置文件；补分页收敛工具 `util.Page#clampPage`；单测计数 20 → 24（新增 `util.PageTest` 4 个边界用例） | 平台第二次评语（架构与数据库文档第 2 条、可演示性第 1 条）；流程见 `docs/iteration-log.md` 第 9 节 |
 
 > 说明：V0.2 的“Servlet → Struts 2”是原仓库实际发生的架构迁移（提交 `b0746c6` 及后续提交），本文按迁移后的代码为准；V1.1 补齐此前文档缺失的选型依据与一致性核对，不改变实现。
 
@@ -73,7 +74,7 @@ JSP 视图（/WEB-INF/views，JSTL + EL，不直接访问）     JSON 接口（/
 
 ### 2.2 包结构（源码实测）
 
-`src/main/java/com/example/scriptbooking/` 共 51 个类：`action` 14、`service` 7、`dao` 9、`model` 8、`util` 8、`filter` 2、`interceptor` 1、`web` 1、`exception` 1；`src/main/webapp` 下 JSP/JSPF 35 个；`src/test/java` 下 4 个测试类、20 个 `@Test`。
+`src/main/java/com/example/scriptbooking/` 共 51 个类：`action` 14、`service` 7、`dao` 9、`model` 8、`util` 8、`filter` 2、`interceptor` 1、`web` 1、`exception` 1；`src/main/webapp` 下 JSP/JSPF 35 个；`src/test/java` 下 5 个测试类、24 个 `@Test`（`ValidatorsTest` 3、`RegistrationValidationTest` 7、`LoginThrottleTest` 5、`WebUtilTest` 5、`PageTest` 4）。
 
 ### 2.3 路由与权限拦截栈
 
@@ -120,7 +121,7 @@ JSP 视图（/WEB-INF/views，JSTL + EL，不直接访问）     JSON 接口（/
 | 7 | 登录限流 | 不限制；数据库计数；JVM 内存（`LoginThrottle`）；Redis | **JVM 内存计数 + 审计日志** | 单实例教学部署，内存计数无额外依赖，锁定期内不查库、不校验密码，可防止撞库和拖慢 BCrypt；多实例会按实例独立，已列入 [已知限制](known-limitations.md) 并注明生产可用 Redis 或网关限流 |
 | 8 | 会话与 CSRF | Cookie 存状态；`HttpSession`；JWT | **`HttpSession` + Session 内 CSRF Token** | 服务端会话可登录后 `changeSessionId()` 防会话固定、注销 `invalidate()`；JWT 无法主动失效，对本项目过重；CSRF Token 为 256 位随机值，POST 恒定时间比较，覆盖所有写操作 |
 | 9 | 图表 | 服务端渲染图片；CDN ECharts；本地 ECharts | **本地 ECharts + `/admin/api/stats` JSON** | 数据与视图分离，图表脚本放仓库内本地加载，无外网也能演示答辩；CDN 在离线或网络受限时不可用 |
-| 10 | 构建与测试 | Maven；Gradle；手工 IDE 构建 | **Maven + JUnit 5** | 课程常用、依赖与生命周期清晰；`mvn clean package` 可重复构建并跑 20 个单测，WAR 命名固定为 `script-booking-system.war`；JUnit 5（Jupiter）用于校验规则、登录限流与回跳白名单 |
+| 10 | 构建与测试 | Maven；Gradle；手工 IDE 构建 | **Maven + JUnit 5** | 课程常用、依赖与生命周期清晰；`mvn clean package` 可重复构建并跑 24 个单测，WAR 命名固定为 `script-booking-system.war`；JUnit 5（Jupiter）用于校验规则、登录限流与回跳白名单 |
 | 11 | 部署形态 | 直接丢进 Tomcat `webapps`；独立 Tomcat 实例 + 外置配置；Docker Compose | **独立 Tomcat 9 实例（主路线），Docker 留作备选** | 独立实例可把端口、上下文路径、数据库口令通过 `setenv` 与环境变量外置，`.env` 与 `db.properties` 不入库，且不占用全局 `CATALINA_HOME`；Docker 在本机因 WSL 被安全策略禁用无法实跑，只保留配置不写成已验证 |
 | 12 | 架构风格 | 单体分层；微服务；DDD 四层 | **单体分层（action / service / dao / model）** | 业务规模小（9 张表）、单门店部署，微服务带来网络与运维成本，与课程目标不符；按层分包已能满足职责分离与权限/校验集中；后续若拆分模块，现有包边界可作为拆分线 |
 
@@ -193,7 +194,7 @@ JSP 视图（/WEB-INF/views，JSTL + EL，不直接访问）     JSON 接口（/
 
 | 设计点 | 实现 | 说明 |
 | --- | --- | --- |
-| 配置读取 | 环境变量 > `db.properties`（或 `-Dscriptbooking.config` 外部文件）> 代码默认值 | 与数据库连接参数同一套优先级；新增 `db.pool.max`（默认 10）、`db.pool.timeoutMs`（默认 5000） |
+| 配置读取 | 环境变量 > `db.properties`（或 `-Dscriptbooking.config` 外部文件）> `db.pool.properties`（`src/main/resources/` 随 WAR 打包的默认值）> 代码兜底 | 连接池参数 `db.pool.max`（默认 10）、`db.pool.timeoutMs`（默认 5000）写在 `db.pool.properties`，由 `loadPoolDefaults()` 在类加载时读取，不再写死在代码常量中；环境变量 `DB_POOL_MAX` / `DB_POOL_TIMEOUT_MS` 覆盖一切；`db.pool.properties` 放在 `WEB-INF/classes/`，部署后改 `WEB-INF/classes/db.pool.properties` 或外部 `db.properties` 即可调整 |
 | 借出 | 优先 `IDLE.poll()` 复用空闲连接；空闲为空且 `CREATED < MAX` 时新建；已达上限则 `poll(timeout)` 等待 | 借出前 `isValid(2)` 校验，失效连接丢弃并递减计数 |
 | 池满处理 | 等待超过 `timeoutMs` 抛 `SQLException` → 包装为 `BusinessException("数据库连接繁忙：...")` | 避免高并发下请求线程无限等待；`DbErrors` 与全局异常处理照旧生效 |
 | 归还 | 动态代理拦截 `Connection.close()`：回滚未提交事务 → 恢复 `autoCommit=true` → 放回 `IDLE` | DAO 的 try-with-resources 无需改动；重复 `close()` 幂等；归还后再使用代理会抛 `SQLException` |
@@ -201,7 +202,19 @@ JSP 视图（/WEB-INF/views，JSTL + EL，不直接访问）     JSON 接口（/
 | 释放 | JVM 退出钩子调用 `Database.shutdown()` 关闭空闲连接；`createdCount()` / `idleCount()` / `maxPoolSize()` 供健康检查与排障 | 进程退出不泄漏数据库连接 |
 | 生产演进 | 保持 `Database.getConnection()` 门面不变，可替换为 Tomcat JNDI DataSource / HikariCP | 影响面集中在单个类 |
 
-一致性核对：`Database.java` 完整实现上述逻辑（配置、借出、归还、丢弃、代理、关闭钩子、计数方法）；`db.properties.example` 已列出连接池配置项；`DEPLOY.md` 第 6 节给出 `DB_POOL_MAX` / `DB_POOL_TIMEOUT_MS` 环境变量说明。
+一致性核对：`Database.java` 完整实现上述逻辑（`loadPoolDefaults()` 读 `db.pool.properties`、借出、归还、丢弃、代理、关闭钩子、计数方法）；`db.pool.properties` 随 WAR 打包到 `WEB-INF/classes/`；`db.properties.example` 已列出连接池配置项并注明优先级；`DEPLOY.md` 第 6 节给出 `db.pool.properties` / `db.properties` / `DB_POOL_MAX` / `DB_POOL_TIMEOUT_MS` 的配置来源与覆盖顺序。
+
+### 5.8 列表分页与越界收敛（`util/Page`）
+
+所有后台列表（房间、场次、预约、评价、剧本、用户、操作日志）共用同一套分页约定：
+
+| 设计点 | 实现 | 说明 |
+| --- | --- | --- |
+| 分页模型 | `util/Page<T>`：`items`、`total`、`page`、`pageSize`、`totalPages`、`hasPrevious` / `hasNext` | 构造时对 `total` 取 `Math.max(0L, total)`、`pageSize <= 0` 归一为 1，并调用 `clampPage(page, pageSize, total)` |
+| 越界页码收敛 | `Page.clampPage(int requestedPage, int pageSize, long total)`：`total == 0` → 返回 1；否则收敛到 `[1, totalPages]` | DAO 先查 `COUNT(*)`，再用收敛后的页码计算 `OFFSET` 并写入 `Page.page`，避免“页码越界时列表为空、页码仍显示越界值” |
+| 每页条数白名单 | `AdminRoomAction.resolvePageSize()`：仅接受 10 / 20 / 50，其余回落 10；`rooms.jsp` 下拉框回显当前值 | 防止任意 `pageSize` 拉全表；`pagination.jspf` 翻页链接在 `param.pageSize` 存在时一并携带，筛选词与每页条数不丢失 |
+| 视图组件 | `views/common/pagination.jspf`：上一页 / 下一页 / 页码 / 总数，基于 `Page` 的只读属性 | 各列表页 `<%@ include %>` 复用，无脚本片段 |
+| 测试 | `util/PageTest`：越界页码收敛到末页、0 / 负页码归一为 1、空结果停在第 1 页、非法 `pageSize` 回落 1 | 4 个用例，`mvn test` 通过；页面级交互用例见 `docs/iteration-log.md` 5.4 节 PG-01 ～ PG-08 与 `docs/test-report.md` TC-F-13 |
 
 ## 6. 扩展性分析
 
@@ -237,7 +250,7 @@ JSP 视图（/WEB-INF/views，JSTL + EL，不直接访问）     JSON 接口（/
 | 并发一致性 | 场次行锁 + 单事务；`booked_count` CHECK 兜底；对账脚本 | `BookingService`、`sql/check_booking_capacity.sql` |
 | 可靠性 / 可部署 | 独立 Tomcat 实例、配置外置、`/health` 双条件探活、`deploy/verify.sh` 五项检查与失败退出码 | `DEPLOY.md`、`deploy/` |
 | 可维护性 | 按层分包、规则集中 Service、关键写操作审计日志、访问日志过滤器 | 包结构、`sys_operation_log`、`AccessLogFilter` |
-| 可测试性 | 校验、限流、回跳白名单做成无容器依赖的静态/工具方法，JUnit 5 直接测试（20 个用例） | `src/test/java` |
+| 可测试性 | 校验、限流、回跳白名单、分页收敛做成无容器依赖的静态/工具方法，JUnit 5 直接测试（24 个用例，含 `PageTest` 4 个分页边界用例） | `src/test/java` |
 | 兼容性 | JDK 8 编译目标 + Java EE 8 命名空间，无 `jakarta.*`；源码检索为 0 | `pom.xml`、`docs/final-audit.md` |
 | 可用性 / 无障碍 | 表单错误回显、明确中文提示、响应式布局、键盘可操作；不泄露内部错误 | `views/**`、`BusinessException` |
 | 数据可初始化 | `schema.sql`（9 张表）/ `seed.sql` / 6 个 `upgrade-*.sql` 增量脚本 | `sql/` |
@@ -255,7 +268,7 @@ JSP 视图（/WEB-INF/views，JSTL + EL，不直接访问）     JSON 接口（/
 | 事务中行锁 + `booked_count` 同事务更新 | `service/BookingService.java`、`dao/SessionDao.java` | 已核对 |
 | 条件唯一预约由生成列 `active_user_session` 实现 | `sql/schema.sql` `booking.active_user_session` + `uk_booking_active` | 已核对 |
 | 共 9 张表，含 `room` 表 | `sql/schema.sql`（`CREATE TABLE` 9 次） | 已核对 |
-| 20 个单测、4 个测试类 | `src/test/java/**`（`@Test` 计数 20） | 已核对 |
+| 24 个单测、5 个测试类 | `src/test/java/**`（`@Test` 计数 24，`PageTest` 覆盖越界页码收敛、0/负页码、空结果、非法 pageSize） | 已核对 |
 | `/health` 绕过 Struts 由 `HealthServlet` 处理 | `web/HealthServlet.java`、`struts.xml` `struts.action.excludePattern=/health.*` | 已核对 |
 | 登录限流为 JVM 内存计数，按账号 + IP | `util/LoginThrottle.java`、`service/AuthService.java` | 已核对 |
 
