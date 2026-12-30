@@ -11,7 +11,7 @@
         <c:if test="${not empty param.genre}"><c:param name="genre" value="${param.genre}"/></c:if>
         <c:if test="${not empty param.status}"><c:param name="status" value="${param.status}"/></c:if>
         <c:if test="${not empty param.date}"><c:param name="date" value="${param.date}"/></c:if>
-        <c:if test="${not empty param.pageSize}"><c:param name="pageSize" value="${param.pageSize}"/></c:if>
+        <c:if test="${not empty param.pageSize}"><c:param name="pageSize" value="${not empty selectedPageSize ? selectedPageSize : param.pageSize}"/></c:if>
     </c:url>
     <c:url var="nextUrl" value="${pagePath}">
         <c:param name="page" value="${result.page + 1}"/>
@@ -19,7 +19,7 @@
         <c:if test="${not empty param.genre}"><c:param name="genre" value="${param.genre}"/></c:if>
         <c:if test="${not empty param.status}"><c:param name="status" value="${param.status}"/></c:if>
         <c:if test="${not empty param.date}"><c:param name="date" value="${param.date}"/></c:if>
-        <c:if test="${not empty param.pageSize}"><c:param name="pageSize" value="${param.pageSize}"/></c:if>
+        <c:if test="${not empty param.pageSize}"><c:param name="pageSize" value="${not empty selectedPageSize ? selectedPageSize : param.pageSize}"/></c:if>
     </c:url>
     <nav class="pagination" aria-label="分页">
         <a class="${result.hasPrevious ? '' : 'disabled'}" href="${result.hasPrevious ? previousUrl : '#'}">上一页</a>

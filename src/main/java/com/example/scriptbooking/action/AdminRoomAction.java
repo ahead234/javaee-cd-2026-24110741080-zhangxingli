@@ -22,7 +22,8 @@ public class AdminRoomAction extends BaseAction {
 
     private String keyword;
     private String status;
-    private Integer pageSize;
+    /** 请求参数 pageSize 按字符串绑定，非法/非数字值在 resolvePageSize() 内回落默认 10，避免类型转换 500。 */
+    private String pageSize;
     private Long id;
 
     private String roomCode;
@@ -40,11 +41,23 @@ public class AdminRoomAction extends BaseAction {
         return SUCCESS;
     }
 
-    /** 每页条数只接受 10 / 20 / 50，其余值（含空值与负数）回落到默认 10 条。 */
+    /** 每页条数只接受 10 / 20 / 50，其余值（含空值、非数字、负数）回落到默认 10 条。 */
     private int resolvePageSize() {
         if (pageSize == null) return DEFAULT_PAGE_SIZE;
-        int size = pageSize;
-        return size == 10 || size == 20 || size == 50 ? size : DEFAULT_PAGE_SIZE;
+        try {
+            int size = Integer.parseInt(pageSize.trim());
+            return size == 10 || size == 20 || size == 50 ? size : DEFAULT_PAGE_SIZE;
+        } catch (NumberFormatException e) {
+            return DEFAULT_PAGE_SIZE;
+        }
+    }
+
+    /**
+     * 页面下拉框回显用：始终返回经过白名单归一后的值（如 pageSize=99 或 abc 时回显 10），
+     * 而不是把原始请求参数直接交给 JSP 比较。
+     */
+    public int getSelectedPageSize() {
+        return resolvePageSize();
     }
 
     public String showForm() throws Exception {
@@ -122,11 +135,11 @@ public class AdminRoomAction extends BaseAction {
         this.status = status;
     }
 
-    public void setPageSize(Integer pageSize) {
+    public void setPageSize(String pageSize) {
         this.pageSize = pageSize;
     }
 
-    public Integer getPageSize() {
+    public String getPageSize() {
         return pageSize;
     }
 
