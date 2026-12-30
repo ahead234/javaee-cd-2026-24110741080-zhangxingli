@@ -4,7 +4,7 @@
 | --- | --- |
 | 项目名称 | 雾灯剧场 · 剧本杀场次管理与预约系统（`script-booking-system`） |
 | 作者 / 学号 | 张兴利 / 24110741080 |
-| 文档版本 | V1.3（2026-12-30，按第二次平台评语同步连接池配置来源、分页收敛与 24 个单测） |
+| 文档版本 | V1.4（2026-12-30，第三轮评语整改：连接池参数改为配置文件唯一来源、代码零默认值；补 Struts 2.5.26 兼容性说明与调用链异常路径） |
 | 技术基线 | Java EE 8（`javax.*`）+ Struts 2.5.26 + JSP 2.3 + JSTL 1.2 + JDBC + MySQL 8 + Tomcat 9 + Maven 3.8+ |
 | 关联文档 | [需求规格说明书](requirements.md)、[数据库设计说明书](database-design.md)、[接口清单](routes.md)、[测试报告](test-report.md)、[AI_LOG](../AI_LOG.md) |
 
@@ -18,6 +18,7 @@
 | V1.1 | 2026-12-28 | 按课程设计考核大纲补全为正式架构设计说明书：增加技术选型与备选方案取舍依据、扩展性分析（新增一类业务的改动面）、非功能设计对应表、文档与代码一致性核对表 | 考核大纲环节五；整改见 [docs/iteration-log.md](iteration-log.md) |
 | V1.2 | 2026-12-28 | 新增 5.7 节“数据库连接池设计”，替换“未接连接池”的旧限制说明，与 `util/Database.java` 实现对齐 | 平台第一次评语（架构与数据库文档第 2 条）；流程见 `docs/iteration-log.md` 第 8 节 |
 | V1.3 | 2026-12-30 | 5.7 节配置读取改为四级优先级（环境变量 > `db.properties` / `-Dscriptbooking.config` > `db.pool.properties` 随包默认 > 代码兜底），说明 `db.pool.properties` 为连接池参数配置文件；补分页收敛工具 `util.Page#clampPage`；单测计数 20 → 24（新增 `util.PageTest` 4 个边界用例） | 平台第二次评语（架构与数据库文档第 2 条、可演示性第 1 条）；流程见 `docs/iteration-log.md` 第 9 节 |
+| V1.4 | 2026-12-30 | 5.7 节改为“`db.pool.properties` 唯一默认来源、`Database.java` 零硬编码默认值、缺项快速失败”，补 `db.pool.validateTimeoutSeconds` 与 `DB_POOL_VALIDATE_TIMEOUT_SECONDS`；4 节增补 Struts 2.5.26 与 JDK 8 / Servlet 4.0 / Tomcat 9 的兼容性说明；5.8 节补分页参数命名统一（`pageSize`）与调用链小节 | 平台第三轮评语（需求 1、架构与数据库 2、功能实现 1、接口一致性 1/2、答辩准备 2）；见 `docs/iteration-log.md` 第 10 节 |
 
 > 说明：V0.2 的“Servlet → Struts 2”是原仓库实际发生的架构迁移（提交 `b0746c6` 及后续提交），本文按迁移后的代码为准；V1.1 补齐此前文档缺失的选型依据与一致性核对，不改变实现。
 
@@ -125,6 +126,8 @@ JSP 视图（/WEB-INF/views，JSTL + EL，不直接访问）     JSON 接口（/
 | 11 | 部署形态 | 直接丢进 Tomcat `webapps`；独立 Tomcat 实例 + 外置配置；Docker Compose | **独立 Tomcat 9 实例（主路线），Docker 留作备选** | 独立实例可把端口、上下文路径、数据库口令通过 `setenv` 与环境变量外置，`.env` 与 `db.properties` 不入库，且不占用全局 `CATALINA_HOME`；Docker 在本机因 WSL 被安全策略禁用无法实跑，只保留配置不写成已验证 |
 | 12 | 架构风格 | 单体分层；微服务；DDD 四层 | **单体分层（action / service / dao / model）** | 业务规模小（9 张表）、单门店部署，微服务带来网络与运维成本，与课程目标不符；按层分包已能满足职责分离与权限/校验集中；后续若拆分模块，现有包边界可作为拆分线 |
 
+> **Struts 2.5.26 版本选型说明（兼容性考量）**：课程基线同时固定了 JDK 8、Servlet 4.0（`javax.servlet.*`）、JSP 2.3、Tomcat 9 与 Java EE 8。Struts 2.5.26 属于 2.5.x 线，使用 `javax.servlet` 命名空间，`struts2-core` 的传递依赖（OGNL、FreeMarker、XDOCLET 等）均可在 JDK 8 上运行，`struts.action.extension=",action"` 与 `struts.action.excludePattern=/health.*` 的行为在本仓库已实测（Tomcat 9.0.122）；其拦截器栈（`publicStack` 等 7 套）与 JSP 标签 URI 均按 `javax` 版 JSTL 1.2 验证通过。未选 Struts 2.6/2.7：2.6 起对 OGNL 与参数注入的默认限制、部分 API 与依赖版本有调整，需要重新回归全部 Action 与拦截器配置；2.7/Struts 7 已转向 `jakarta.*`，与 Tomcat 9 基线不兼容。选型固定 2.5.26 并锁定在 `pom.xml`，升级需整体回归，属于后续维护项，不影响本课程设计的基线合规与可复现性。
+
 ## 5. 关键设计
 
 ### 5.1 状态机
@@ -194,15 +197,15 @@ JSP 视图（/WEB-INF/views，JSTL + EL，不直接访问）     JSON 接口（/
 
 | 设计点 | 实现 | 说明 |
 | --- | --- | --- |
-| 配置读取 | 环境变量 > `db.properties`（或 `-Dscriptbooking.config` 外部文件）> `db.pool.properties`（`src/main/resources/` 随 WAR 打包的默认值）> 代码兜底 | 连接池参数 `db.pool.max`（默认 10）、`db.pool.timeoutMs`（默认 5000）写在 `db.pool.properties`，由 `loadPoolDefaults()` 在类加载时读取，不再写死在代码常量中；环境变量 `DB_POOL_MAX` / `DB_POOL_TIMEOUT_MS` 覆盖一切；`db.pool.properties` 放在 `WEB-INF/classes/`，部署后改 `WEB-INF/classes/db.pool.properties` 或外部 `db.properties` 即可调整 |
-| 借出 | 优先 `IDLE.poll()` 复用空闲连接；空闲为空且 `CREATED < MAX` 时新建；已达上限则 `poll(timeout)` 等待 | 借出前 `isValid(2)` 校验，失效连接丢弃并递减计数 |
+| 配置读取 | 环境变量（`DB_POOL_MAX` / `DB_POOL_TIMEOUT_MS` / `DB_POOL_VALIDATE_TIMEOUT_SECONDS`）> `db.properties`（或 `-Dscriptbooking.config` 外部文件）> `db.pool.properties`（`src/main/resources/` 随 WAR 打包的**唯一默认来源**） | **`Database.java` 内不保留任何默认数值或连接串**：连接池 `db.pool.max` / `db.pool.timeoutMs` / `db.pool.validateTimeoutSeconds` 与连接参数 `db.driver` / `db.url` / `db.username` / `db.password` 全部来自 `db.pool.properties`（可被外部配置或环境变量覆盖）；`db.pool.*` 与 `db.driver` 缺项、非数字或 `<= 0` 时由 `required()` / `positiveInt()` 在类加载阶段抛出 `IllegalStateException` / `ExceptionInInitializerError`（快速失败），`db.url` / `db.username` / `db.password` 在首次建立物理连接时按同样规则校验（`password` 允许空串但键必须存在）；错误信息包含缺失的环境变量名与配置键；`db.pool.properties` 随 WAR 位于 `WEB-INF/classes/` |
+| 借出 | 优先 `IDLE.poll()` 复用空闲连接；空闲为空且 `CREATED < MAX` 时新建；已达上限则 `poll(timeout)` 等待 | 借出前 `isValid(validateTimeoutSeconds)` 校验（秒数来自配置，默认 2），失效连接丢弃并递减计数 |
 | 池满处理 | 等待超过 `timeoutMs` 抛 `SQLException` → 包装为 `BusinessException("数据库连接繁忙：...")` | 避免高并发下请求线程无限等待；`DbErrors` 与全局异常处理照旧生效 |
 | 归还 | 动态代理拦截 `Connection.close()`：回滚未提交事务 → 恢复 `autoCommit=true` → 放回 `IDLE` | DAO 的 try-with-resources 无需改动；重复 `close()` 幂等；归还后再使用代理会抛 `SQLException` |
 | 事务兼容 | `BookingService` / `SessionService` / `ReviewService` 在 `setAutoCommit(false)` 的事务连接上 `close()` 时自动回滚并复位 | 未提交事务不会被下一个借用者看到 |
 | 释放 | JVM 退出钩子调用 `Database.shutdown()` 关闭空闲连接；`createdCount()` / `idleCount()` / `maxPoolSize()` 供健康检查与排障 | 进程退出不泄漏数据库连接 |
 | 生产演进 | 保持 `Database.getConnection()` 门面不变，可替换为 Tomcat JNDI DataSource / HikariCP | 影响面集中在单个类 |
 
-一致性核对：`Database.java` 完整实现上述逻辑（`loadPoolDefaults()` 读 `db.pool.properties`、借出、归还、丢弃、代理、关闭钩子、计数方法）；`db.pool.properties` 随 WAR 打包到 `WEB-INF/classes/`；`db.properties.example` 已列出连接池配置项并注明优先级；`DEPLOY.md` 第 6 节给出 `db.pool.properties` / `db.properties` / `DB_POOL_MAX` / `DB_POOL_TIMEOUT_MS` 的配置来源与覆盖顺序。
+一致性核对：`Database.java` 完整实现上述逻辑（`loadPoolDefaults()` 读 `db.pool.properties`、`required()` 必填校验、`positiveInt/positiveLong` 严格解析、借出、归还、丢弃、代理、关闭钩子、计数方法，全类无连接池默认数值与连接串字面量）；`db.pool.properties` 随 WAR 打包到 `WEB-INF/classes/`（含 `db.pool.max=10`、`db.pool.timeoutMs=5000`、`db.pool.validateTimeoutSeconds=2` 与本地连接默认值）；`db.properties.example` 列出连接池配置项并注明“`db.pool.properties` 是唯一默认来源、代码无兜底”；`DEPLOY.md` 第 6 节给出 `db.pool.properties` / `db.properties` / `DB_POOL_MAX` / `DB_POOL_TIMEOUT_MS` / `DB_POOL_VALIDATE_TIMEOUT_SECONDS` 的配置来源与覆盖顺序。
 
 ### 5.8 列表分页与越界收敛（`util/Page`）
 
@@ -212,9 +215,34 @@ JSP 视图（/WEB-INF/views，JSTL + EL，不直接访问）     JSON 接口（/
 | --- | --- | --- |
 | 分页模型 | `util/Page<T>`：`items`、`total`、`page`、`pageSize`、`totalPages`、`hasPrevious` / `hasNext` | 构造时对 `total` 取 `Math.max(0L, total)`、`pageSize <= 0` 归一为 1，并调用 `clampPage(page, pageSize, total)` |
 | 越界页码收敛 | `Page.clampPage(int requestedPage, int pageSize, long total)`：`total == 0` → 返回 1；否则收敛到 `[1, totalPages]` | DAO 先查 `COUNT(*)`，再用收敛后的页码计算 `OFFSET` 并写入 `Page.page`，避免“页码越界时列表为空、页码仍显示越界值” |
-| 每页条数白名单 | `AdminRoomAction.resolvePageSize()`：仅接受 10 / 20 / 50，其余回落 10；`rooms.jsp` 下拉框回显当前值 | 防止任意 `pageSize` 拉全表；`pagination.jspf` 翻页链接在 `param.pageSize` 存在时一并携带，筛选词与每页条数不丢失 |
+| 每页条数白名单 | `AdminRoomAction.resolvePageSize()`：仅接受 10 / 20 / 50，其余（含 `99`、`0`、负数、空串、非数字）回落 10；`pageSize` 按 `String` 绑定，避免类型转换异常；页面用 `selectedPageSize` 回显归一后的值，`pagination.jspf` 翻页链接携带归一后的 `pageSize` | 防止任意 `pageSize` 拉全表与非法输入导致 500；`page` 在 `BaseAction` 中按 `String` 绑定，`pageNo()` 对空/负数/非数字回落 1 并封顶 100000 |
 | 视图组件 | `views/common/pagination.jspf`：上一页 / 下一页 / 页码 / 总数，基于 `Page` 的只读属性 | 各列表页 `<%@ include %>` 复用，无脚本片段 |
 | 测试 | `util/PageTest`：越界页码收敛到末页、0 / 负页码归一为 1、空结果停在第 1 页、非法 `pageSize` 回落 1 | 4 个用例，`mvn test` 通过；页面级交互用例见 `docs/iteration-log.md` 5.4 节 PG-01 ～ PG-08 与 `docs/test-report.md` TC-F-13 |
+
+### 5.9 调用链与异常处理（JSP 表单 → Struts Action → Service → DAO）
+
+**（1）分页查询调用链（GET `/admin/rooms?keyword=房&pageSize=10&page=2`）**
+
+| 步骤 | 组件 / 位置 | 做了什么 | 关键点 |
+| --- | --- | --- | --- |
+| 1 | `views/admin/rooms.jsp` 筛选表单 `<form method="get" action=".../admin/rooms">` | 提交 `keyword`、`status`、`pageSize` 三个查询参数；分页条 `views/common/pagination.jspf` 生成 `?page=2&keyword=房&pageSize=10` | 表单字段名与后端 setter 同名：`pageSize`（**不使用 `limit`**），`keyword`/`status` 原样回显 |
+| 2 | `SecurityFilter` → Struts 过滤器 | UTF-8 编码、安全响应头；`GET /admin/rooms` 经 `managementStack` 的 `AuthInterceptor` 校验已登录且角色为 ADMIN / MANAGER / STAFF / VIEWER | 未登录 → 302 `/login`；角色不足 → 403 `error/403.jsp`，不进入 Action |
+| 3 | `AdminRoomAction` 参数绑定 | Struts 按请求参数名调用 `setKeyword`、`setStatus`、`setPageSize(String)`；`page` 在 `BaseAction` 中同样按 `String` 绑定（避免 `?page=abc` / `?pageSize=abc` 在 Struts 类型转换阶段失败返回 500） | 绑定层不做类型转换；合法性判定集中在 `pageNo()` 与 `resolvePageSize()`，任何非法值都有明确回落值，不进入异常页 |
+| 4 | `AdminRoomAction#list()` | `roomDao.findPage(keyword, status, pageNo(), resolvePageSize())`；`pageNo()` 将 `page` 归一为 `1..100000`，`resolvePageSize()` 白名单 10/20/50，其余回落 10 | 两个收敛都在 Action 层完成，DAO 收到的 `pageSize` 必为白名单值 |
+| 5 | `RoomDao#findPage` | 先 `SELECT COUNT(*)`（`bindFilter` 绑定 `?='' OR ... LIKE CONCAT('%',?,'%')`）；`Page.clampPage(page, pageSize, total)` 把越界页码收敛到 `[1, totalPages]`；再 `LIMIT ? OFFSET ?` 用 `PreparedStatement.setInt` 绑定 `pageSize` 与 `(currentPage-1)*pageSize` | 参数命名与 SQL 占位符全部走 `PreparedStatement`，无字符串拼接；`SQLException` → `DbErrors.fail("查询房间列表失败", e)` 转 `BusinessException` |
+| 6 | `Page<Room>` → `AdminRoomAction.result` → `rooms.jsp` | JSTL `<c:forEach items="${result.items}">` 输出行；`pagination.jspf` 用 `result.page/totalPages/hasPrevious/hasNext` 渲染并将 `param.pageSize` 带入下一页链接 | 页面只读属性，不重新查库；非法 `page=99` 时显示收敛后的第 2 页而不是空列表 |
+
+**（2）表单提交调用链（POST `/admin/rooms/save` 保存房间）**
+
+1. `views/admin/room-form.jsp` 提交 `POST`，隐藏域携带 `sessionScope.csrfToken`，字段 `roomCode/roomName/capacity/location/status/note`；有文件上传的剧本封面走 `managerUploadStack`（`multipart/form-data`，≤ 2MB）。
+2. `SecurityFilter` 设置编码与安全头 → Struts 拦截器栈：`AuthInterceptor` 先校验登录与角色（`managerStack` 要求 ADMIN / MANAGER），再对 POST 做 CSRF 恒定时间比较；失败分别返回 `login`（302）或 403。
+3. Struts 将请求参数写入 `AdminRoomAction` 的字段（`setId/setRoomCode/...`），调用 `method="save"` → `AdminRoomAction#save()`。
+4. `save()` 组装 `Room` 后调用 `roomService.save(room, currentUser(), clientIp())`；`RoomService#save` 先 `validate()`（`Validators.required/range(2,30)/oneOf`），再查重（`RoomDao.codeExists/nameExists`）、已有记录时 `ensureNoUnfinishedSession(...)` 校验未结束排期，最后 `roomDao.insert/update` 并写 `sys_operation_log`。
+5. DAO 使用 `try (Connection c = Database.getConnection())` + `PreparedStatement` 执行；连接来自连接池，`close()` 归还并回滚未提交事务。SQL 异常由 `DbErrors.fail(...)` 转成中文可操作提示的 `BusinessException`。
+6. 成功：Action `flash("success", "房间保存成功")` + `redirectTo("/admin/rooms/form?id=" + savedId)` 返回 `redirect`（302）。业务异常：`catch (BusinessException e)` → `setError(e.getMessage())`、回填 `room` 返回 `input`，页面在同一表单回显错误并保留已填字段，不写库。
+7. 异常路径汇总：`BusinessException` → Action 捕获并回显（表单页 `input` 或 flash + 302）；`AuthInterceptor` 失败 → `login` 结果 302 或 403；`notFound()`/`methodNotAllowed()` → 404/405；未捕获异常（含 `RuntimeException`）→ `struts.xml` 的 `global-exception-mappings`（`java.lang.Throwable → error`）渲染 `error/error.jsp`，不输出堆栈/SQL。
+
+> 改期提交的同构链路（`reschedule.jsp` → `POST /bookings/reschedule` → `playerStack` 登录 + CSRF → `BookingAction#reschedule` → `BookingService#reschedule` 事务 → `BookingDao#reschedule` 条件 UPDATE）见 `docs/defense.md` 6.3 节「调用链专项」。
 
 ## 6. 扩展性分析
 
