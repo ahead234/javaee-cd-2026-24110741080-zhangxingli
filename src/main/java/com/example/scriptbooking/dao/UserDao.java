@@ -61,16 +61,17 @@ public class UserDao {
                 bindFilter(statement, term, state);
                 try (ResultSet rs = statement.executeQuery()) { rs.next(); total = rs.getLong(1); }
             }
+            int currentPage = Page.clampPage(page, pageSize, total);
             java.util.List<User> users = new java.util.ArrayList<>();
             try (PreparedStatement statement = connection.prepareStatement(sql)) {
                 bindFilter(statement, term, state);
                 statement.setInt(6, pageSize);
-                statement.setInt(7, (page - 1) * pageSize);
+                statement.setInt(7, (currentPage - 1) * pageSize);
                 try (ResultSet rs = statement.executeQuery()) {
                     while (rs.next()) users.add(map(rs));
                 }
             }
-            return new Page<>(users, page, pageSize, total);
+            return new Page<>(users, currentPage, pageSize, total);
         } catch (SQLException e) {
             throw DbErrors.fail("查询用户列表失败", e);
         }

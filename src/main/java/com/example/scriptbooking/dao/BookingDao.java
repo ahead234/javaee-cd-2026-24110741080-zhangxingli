@@ -106,15 +106,16 @@ public class BookingDao {
                 bindFilter(statement, term, state);
                 try (ResultSet rs = statement.executeQuery()) { rs.next(); total = rs.getLong(1); }
             }
+            int currentPage = Page.clampPage(page, pageSize, total);
             java.util.List<Booking> bookings = new java.util.ArrayList<>();
             try (PreparedStatement statement = connection.prepareStatement(query)) {
                 bindFilter(statement, term, state);
-                statement.setInt(8, pageSize); statement.setInt(9, (page - 1) * pageSize);
+                statement.setInt(8, pageSize); statement.setInt(9, (currentPage - 1) * pageSize);
                 try (ResultSet rs = statement.executeQuery()) {
                     while (rs.next()) bookings.add(mapDetail(rs));
                 }
             }
-            return new Page<>(bookings, page, pageSize, total);
+            return new Page<>(bookings, currentPage, pageSize, total);
         } catch (SQLException e) {
             throw DbErrors.fail("查询预约列表失败", e);
         }

@@ -40,16 +40,17 @@ public class RoomDao {
                     total = rs.getLong(1);
                 }
             }
+            int currentPage = Page.clampPage(page, pageSize, total);
             List<Room> rooms = new ArrayList<>();
             try (PreparedStatement statement = connection.prepareStatement(querySql)) {
                 int next = bindFilter(statement, term, state);
                 statement.setInt(next, pageSize);
-                statement.setInt(next + 1, (page - 1) * pageSize);
+                statement.setInt(next + 1, (currentPage - 1) * pageSize);
                 try (ResultSet rs = statement.executeQuery()) {
                     while (rs.next()) rooms.add(map(rs));
                 }
             }
-            return new Page<>(rooms, page, pageSize, total);
+            return new Page<>(rooms, currentPage, pageSize, total);
         } catch (SQLException e) {
             throw DbErrors.fail("查询房间列表失败", e);
         }

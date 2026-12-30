@@ -69,13 +69,14 @@ public class ReviewDao {
                 statement.setString(1, state); statement.setString(2, state);
                 try (ResultSet rs = statement.executeQuery()) { rs.next(); total = rs.getLong(1); }
             }
+            int currentPage = Page.clampPage(page, pageSize, total);
             java.util.List<Review> reviews = new java.util.ArrayList<>();
             try (PreparedStatement statement = connection.prepareStatement(query)) {
                 statement.setString(1, state); statement.setString(2, state);
-                statement.setInt(3, pageSize); statement.setInt(4, (page - 1) * pageSize);
+                statement.setInt(3, pageSize); statement.setInt(4, (currentPage - 1) * pageSize);
                 try (ResultSet rs = statement.executeQuery()) { while (rs.next()) reviews.add(map(rs)); }
             }
-            return new Page<>(reviews, page, pageSize, total);
+            return new Page<>(reviews, currentPage, pageSize, total);
         } catch (SQLException e) {
             throw DbErrors.fail("查询评价列表失败", e);
         }

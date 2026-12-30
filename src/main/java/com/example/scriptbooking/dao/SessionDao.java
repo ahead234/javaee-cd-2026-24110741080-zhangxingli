@@ -40,17 +40,18 @@ public class SessionDao {
                 bindFilter(statement, query);
                 try (ResultSet rs = statement.executeQuery()) { rs.next(); total = rs.getLong(1); }
             }
+            int currentPage = Page.clampPage(page, pageSize, total);
             List<PlaySession> sessions = new ArrayList<>();
             try (PreparedStatement statement = connection.prepareStatement(querySql)) {
                 // bindFilter 返回下一个待绑定下标，分页参数紧接在筛选条件之后，不再写死 8、9
                 int next = bindFilter(statement, query);
                 statement.setInt(next, pageSize);
-                statement.setInt(next + 1, (page - 1) * pageSize);
+                statement.setInt(next + 1, (currentPage - 1) * pageSize);
                 try (ResultSet rs = statement.executeQuery()) {
                     while (rs.next()) sessions.add(map(rs));
                 }
             }
-            return new Page<>(sessions, page, pageSize, total);
+            return new Page<>(sessions, currentPage, pageSize, total);
         } catch (SQLException e) {
             throw DbErrors.fail("查询场次列表失败", e);
         }

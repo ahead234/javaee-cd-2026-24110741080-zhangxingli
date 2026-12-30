@@ -35,16 +35,17 @@ public class ScriptBookDao {
                 bindFilter(statement, term, type, state);
                 try (ResultSet rs = statement.executeQuery()) { rs.next(); total = rs.getLong(1); }
             }
+            int currentPage = Page.clampPage(page, pageSize, total);
             java.util.List<ScriptBook> items = new java.util.ArrayList<>();
             try (PreparedStatement statement = connection.prepareStatement(query)) {
                 bindFilter(statement, term, type, state);
                 statement.setInt(8, pageSize);
-                statement.setInt(9, (page - 1) * pageSize);
+                statement.setInt(9, (currentPage - 1) * pageSize);
                 try (ResultSet rs = statement.executeQuery()) {
                     while (rs.next()) items.add(map(rs));
                 }
             }
-            return new Page<>(items, page, pageSize, total);
+            return new Page<>(items, currentPage, pageSize, total);
         } catch (SQLException e) {
             throw DbErrors.fail("查询剧本列表失败", e);
         }
